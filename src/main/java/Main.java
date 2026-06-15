@@ -3,6 +3,20 @@ import java.util.*;
 
 public class Main {
 
+    // ---------- JOB TRACKING ----------
+    static class Job {
+        int number;
+        long pid;
+        String command;
+        Job(int number, long pid, String command) {
+            this.number = number;
+            this.pid = pid;
+            this.command = command;
+        }
+    }
+    static List<Job> jobList = new ArrayList<>();
+    static int nextJobNumber = 1;
+
     private static String findExecutable(String cmd) {
         String path = System.getenv("PATH");
         if (path == null) return null;
@@ -116,43 +130,45 @@ public class Main {
     }
 
     private static void runExternal(R r) throws Exception {
-    String exe = findExecutable(r.cmd.get(0));
-    if (exe == null) {
-        writeError(r, r.cmd.get(0) + ": command not found\n");
-        return;
+        String exe = findExecutable(r.cmd.get(0));
+        if (exe == null) {
+            writeError(r, r.cmd.get(0) + ": command not found\n");
+            return;
+        }
+
+        ProcessBuilder pb = new ProcessBuilder(new ArrayList<>(r.cmd));
+        pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+
+        if (r.outFile != null) {
+            ensureDir(r.outFile);
+            pb.redirectOutput(r.appendOut
+                ? ProcessBuilder.Redirect.appendTo(new File(r.outFile))
+                : ProcessBuilder.Redirect.to(new File(r.outFile)));
+        } else {
+            pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+        }
+
+        if (r.errFile != null) {
+            ensureDir(r.errFile);
+            pb.redirectError(r.appendErr
+                ? ProcessBuilder.Redirect.appendTo(new File(r.errFile))
+                : ProcessBuilder.Redirect.to(new File(r.errFile)));
+        } else {
+            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+        }
+
+        Process p = pb.start();
+
+        if (r.background) {
+            int jobNum = nextJobNumber++;
+            String cmdStr = String.join(" ", r.cmd) + " &";
+            jobList.add(new Job(jobNum, p.pid(), cmdStr));
+            System.out.println("[" + jobNum + "] " + p.pid());
+            System.out.flush();
+        } else {
+            p.waitFor();
+        }
     }
-
-    ProcessBuilder pb = new ProcessBuilder(new ArrayList<>(r.cmd));
-
-    pb.redirectInput(ProcessBuilder.Redirect.INHERIT); // <-- ADD THIS
-
-    if (r.outFile != null) {
-        ensureDir(r.outFile);
-        pb.redirectOutput(r.appendOut
-            ? ProcessBuilder.Redirect.appendTo(new File(r.outFile))
-            : ProcessBuilder.Redirect.to(new File(r.outFile)));
-    } else {
-        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-    }
-
-    if (r.errFile != null) {
-        ensureDir(r.errFile);
-        pb.redirectError(r.appendErr
-            ? ProcessBuilder.Redirect.appendTo(new File(r.errFile))
-            : ProcessBuilder.Redirect.to(new File(r.errFile)));
-    } else {
-        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-    }
-
-    Process p = pb.start();
-
-    if (r.background) {
-        System.out.println("[1] " + p.pid());
-        System.out.flush();
-    } else {
-        p.waitFor();
-    }
-}
 
     public static void main(String[] args) throws Exception {
         Scanner sc = new Scanner(System.in);
@@ -198,9 +214,18 @@ public class Main {
                 continue;
             }
 
+            // jobs builtin - list background jobs
             if (c.equals("jobs")) {
                 if (r.errFile != null) touchFile(r.errFile, r.appendErr);
                 if (r.outFile != null) touchFile(r.outFile, r.appendOut);
+                for (int i = 0; i < jobList.size(); i++) {
+                    Job j = jobList.get(i);
+                    String marker = (i == jobList.size() - 1) ? "+" : "-";
+                    // "Running" padded to 24 chars total
+                    String status = String.format("%-24s", "Running");
+                    String line = "[" + j.number + "]" + marker + "  " + status + j.command + "\n";
+                    writeOutput(r, line);
+                }
                 continue;
             }
 
