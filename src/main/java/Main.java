@@ -116,42 +116,43 @@ public class Main {
     }
 
     private static void runExternal(R r) throws Exception {
-        String exe = findExecutable(r.cmd.get(0));
-        if (exe == null) {
-            writeError(r, r.cmd.get(0) + ": command not found\n");
-            return;
-        }
-
-        // Use original r.cmd so argv[0] stays as the original name (not full path)
-        ProcessBuilder pb = new ProcessBuilder(new ArrayList<>(r.cmd));
-
-        if (r.outFile != null) {
-            ensureDir(r.outFile);
-            pb.redirectOutput(r.appendOut
-                ? ProcessBuilder.Redirect.appendTo(new File(r.outFile))
-                : ProcessBuilder.Redirect.to(new File(r.outFile)));
-        } else {
-            pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-        }
-
-        if (r.errFile != null) {
-            ensureDir(r.errFile);
-            pb.redirectError(r.appendErr
-                ? ProcessBuilder.Redirect.appendTo(new File(r.errFile))
-                : ProcessBuilder.Redirect.to(new File(r.errFile)));
-        } else {
-            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-        }
-
-        Process p = pb.start();
-
-        if (r.background) {
-            System.out.println("[1] " + p.pid());
-            System.out.flush();
-        } else {
-            p.waitFor();
-        }
+    String exe = findExecutable(r.cmd.get(0));
+    if (exe == null) {
+        writeError(r, r.cmd.get(0) + ": command not found\n");
+        return;
     }
+
+    ProcessBuilder pb = new ProcessBuilder(new ArrayList<>(r.cmd));
+
+    pb.redirectInput(ProcessBuilder.Redirect.INHERIT); // <-- ADD THIS
+
+    if (r.outFile != null) {
+        ensureDir(r.outFile);
+        pb.redirectOutput(r.appendOut
+            ? ProcessBuilder.Redirect.appendTo(new File(r.outFile))
+            : ProcessBuilder.Redirect.to(new File(r.outFile)));
+    } else {
+        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+    }
+
+    if (r.errFile != null) {
+        ensureDir(r.errFile);
+        pb.redirectError(r.appendErr
+            ? ProcessBuilder.Redirect.appendTo(new File(r.errFile))
+            : ProcessBuilder.Redirect.to(new File(r.errFile)));
+    } else {
+        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+    }
+
+    Process p = pb.start();
+
+    if (r.background) {
+        System.out.println("[1] " + p.pid());
+        System.out.flush();
+    } else {
+        p.waitFor();
+    }
+}
 
     public static void main(String[] args) throws Exception {
         Scanner sc = new Scanner(System.in);
