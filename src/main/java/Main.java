@@ -18,6 +18,8 @@ public class Main {
     }
     static List<Job> jobList = new ArrayList<>();
 
+    private static final Set<String> BUILTINS = new HashSet<>(Arrays.asList("echo", "exit", "type", "jobs"));
+
     private static String findExecutable(String cmd) {
         String path = System.getenv("PATH");
         if (path == null) return null;
@@ -69,7 +71,6 @@ public class Main {
         return out;
     }
 
-    // Split token list on "|" into segments
     private static List<List<String>> splitPipe(List<String> parts) {
         List<List<String>> segments = new ArrayList<>();
         List<String> cur = new ArrayList<>();
@@ -148,7 +149,6 @@ public class Main {
 
     private static void reapJobs() {
         List<Job> toRemove = new ArrayList<>();
-
         for (int i = 0; i < jobList.size(); i++) {
             Job j = jobList.get(i);
             if (!j.process.isAlive()) {
@@ -156,7 +156,6 @@ public class Main {
                 if (i == jobList.size() - 1)      marker = "+";
                 else if (i == jobList.size() - 2)  marker = "-";
                 else                               marker = " ";
-
                 String cmdNoBg = j.command.endsWith(" &")
                     ? j.command.substring(0, j.command.length() - 2)
                     : j.command;
@@ -166,7 +165,6 @@ public class Main {
                 toRemove.add(j);
             }
         }
-
         jobList.removeAll(toRemove);
     }
 
@@ -178,93 +176,177 @@ public class Main {
         return n;
     }
 
-    // Run a pipeline of 2+ commands
+    // Execute a builtin, reading from `in`, writing to `out`
+    private static void runBuiltin(R r, InputStream in, OutputStream out) throws Exception {
+        PrintStream ps = new PrintStream(out, true);
+        String c = r.cmd.get(0);
+
+        if (c.equals("echo")) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 1; i < r.cmd.size(); i++) {
+                if (i > 1) sb.append(" ");
+                sb.append(r.cmd.get(i));
+            }
+            ps.println(sb.toString());
+        } else if (c.equals("type")) {
+            String t = r.cmd.size() > 1 ? r.cmd.get(1) : "";
+            String res = BUILTINS.contains(t)
+                ? t + " is a shell builtin"
+                : (findExecutable(t) != null
+                    ? t + " is " + findExecutable(t)
+                    : t + ": not found");
+            ps.println(res);
+        } else if (c.equals("jobs")) {
+            for (int i = 0; i < jobList.size(); i++) {
+                Job j = jobList.get(i);
+                String marker;
+                if (i == jobList.size() - 1)      marker = "+";
+                else if (i == jobList.size() - 2)  marker = "-";
+                else                               marker = " ";
+                String status = String.format("%-24s", "Running");
+                ps.println("[" + j.number + "]" + marker + "  " + status + j.command);
+            }
+        }
+        // exit not meaningful in pipeline
+    }
+
     private static void runPipeline(List<List<String>> segments) throws Exception {
         int n = segments.size();
-        Process[] procs = new Process[n];
 
-        // Extract last segment's redirections
-        List<String> lastSeg = segments.get(n - 1);
-        R lastR = extract(new ArrayList<>(lastSeg));
-
-        Process prev = null;
-
+        // Parse each segment
+        R[] rs = new R[n];
         for (int i = 0; i < n; i++) {
-            List<String> seg = segments.get(i);
-            R r = extract(new ArrayList<>(seg));
-
-            if (r.cmd.isEmpty()) continue;
-
-            String exe = findExecutable(r.cmd.get(0));
-            if (exe == null) {
-                System.err.print(r.cmd.get(0) + ": command not found\n");
-                return;
-            }
-
-            ProcessBuilder pb = new ProcessBuilder(new ArrayList<>(r.cmd));
-
-            // stdin: inherit for first, pipe from prev for rest
-            if (i == 0) {
-                pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
-            } else {
-                // stdin comes from previous process's stdout via pipe (set below)
-            }
-
-            // stdout: pipe to next for all but last; last uses INHERIT or file
-            if (i < n - 1) {
-                pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
-            } else {
-                if (lastR.outFile != null) {
-                    ensureDir(lastR.outFile);
-                    pb.redirectOutput(lastR.appendOut
-                        ? ProcessBuilder.Redirect.appendTo(new File(lastR.outFile))
-                        : ProcessBuilder.Redirect.to(new File(lastR.outFile)));
-                } else {
-                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-                }
-            }
-
-            // stderr: always inherit (or redirect if specified on last segment)
-            if (i == n - 1 && lastR.errFile != null) {
-                ensureDir(lastR.errFile);
-                pb.redirectError(lastR.appendErr
-                    ? ProcessBuilder.Redirect.appendTo(new File(lastR.errFile))
-                    : ProcessBuilder.Redirect.to(new File(lastR.errFile)));
-            } else {
-                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-            }
-
-            Process p = pb.start();
-
-            // Connect previous process's stdout to this process's stdin via thread
-            if (prev != null) {
-                final Process prevFinal = prev;
-                final Process curFinal = p;
-                Thread pipe = new Thread(() -> {
-                    try {
-                        InputStream in = prevFinal.getInputStream();
-                        OutputStream out = curFinal.getOutputStream();
-                        byte[] buf = new byte[4096];
-                        int len;
-                        while ((len = in.read(buf)) != -1) {
-                            out.write(buf, 0, len);
-                            out.flush();
-                        }
-                        out.close();
-                    } catch (IOException e) {
-                        // pipe broken, that's ok
-                    }
-                });
-                pipe.setDaemon(true);
-                pipe.start();
-            }
-
-            procs[i] = p;
-            prev = p;
+            rs[i] = extract(new ArrayList<>(segments.get(i)));
         }
 
-        // Wait for last process to finish
-        if (procs[n - 1] != null) procs[n - 1].waitFor();
+        // We'll chain: inputStream -> [cmd0] -> [cmd1] -> ... -> outputStream
+        // Use threads for builtins, Process for externals
+
+        // Current input stream flowing into next stage
+        InputStream currentInput = null; // first stage reads from INHERIT (terminal)
+
+        List<Thread> threads = new ArrayList<>();
+        List<Process> processes = new ArrayList<>();
+
+        for (int i = 0; i < n; i++) {
+            R r = rs[i];
+            boolean isLast = (i == n - 1);
+
+            if (r.cmd.isEmpty()) continue;
+            String cmd = r.cmd.get(0);
+            boolean isBuiltin = BUILTINS.contains(cmd);
+
+            if (isBuiltin) {
+                // Builtin: run in a thread, pipe output to next stage
+                PipedOutputStream pipedOut = null;
+                PipedInputStream pipedIn = null;
+
+                OutputStream outStream;
+                if (isLast) {
+                    // Last stage: write to stdout or file
+                    if (r.outFile != null) {
+                        ensureDir(r.outFile);
+                        outStream = new FileOutputStream(r.outFile, r.appendOut);
+                    } else {
+                        outStream = System.out;
+                    }
+                } else {
+                    pipedOut = new PipedOutputStream();
+                    pipedIn = new PipedInputStream(pipedOut);
+                    outStream = pipedOut;
+                }
+
+                final InputStream stdinForBuiltin = currentInput; // may be null (use nothing)
+                final OutputStream stdoutForBuiltin = outStream;
+                final R rFinal = r;
+                final PipedOutputStream pipedOutFinal = pipedOut;
+
+                Thread t = new Thread(() -> {
+                    try {
+                        runBuiltin(rFinal, stdinForBuiltin, stdoutForBuiltin);
+                        if (pipedOutFinal != null) pipedOutFinal.close();
+                        else if (stdoutForBuiltin != System.out) stdoutForBuiltin.close();
+                    } catch (Exception e) {
+                        // ignore
+                    }
+                });
+                t.start();
+                threads.add(t);
+
+                currentInput = pipedIn; // next stage reads from this builtin's output
+
+            } else {
+                // External command
+                String exe = findExecutable(cmd);
+                if (exe == null) {
+                    System.err.print(cmd + ": command not found\n");
+                    return;
+                }
+
+                ProcessBuilder pb = new ProcessBuilder(new ArrayList<>(r.cmd));
+
+                // stdin
+                if (currentInput == null) {
+                    pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                } else {
+                    pb.redirectInput(ProcessBuilder.Redirect.PIPE);
+                }
+
+                // stdout
+                if (isLast) {
+                    if (r.outFile != null) {
+                        ensureDir(r.outFile);
+                        pb.redirectOutput(r.appendOut
+                            ? ProcessBuilder.Redirect.appendTo(new File(r.outFile))
+                            : ProcessBuilder.Redirect.to(new File(r.outFile)));
+                    } else {
+                        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                    }
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
+                }
+
+                // stderr
+                if (isLast && r.errFile != null) {
+                    ensureDir(r.errFile);
+                    pb.redirectError(r.appendErr
+                        ? ProcessBuilder.Redirect.appendTo(new File(r.errFile))
+                        : ProcessBuilder.Redirect.to(new File(r.errFile)));
+                } else {
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                }
+
+                Process p = pb.start();
+                processes.add(p);
+
+                // Feed currentInput into process stdin in a thread
+                if (currentInput != null) {
+                    final InputStream src = currentInput;
+                    final OutputStream dst = p.getOutputStream();
+                    Thread feeder = new Thread(() -> {
+                        try {
+                            byte[] buf = new byte[4096];
+                            int len;
+                            while ((len = src.read(buf)) != -1) {
+                                dst.write(buf, 0, len);
+                                dst.flush();
+                            }
+                            dst.close();
+                        } catch (IOException e) {
+                            // pipe broken
+                        }
+                    });
+                    feeder.setDaemon(true);
+                    feeder.start();
+                }
+
+                currentInput = isLast ? null : p.getInputStream();
+            }
+        }
+
+        // Wait for all threads and processes
+        for (Thread t : threads) t.join();
+        for (Process p : processes) p.waitFor();
     }
 
     private static void runExternal(R r) throws Exception {
@@ -322,7 +404,6 @@ public class Main {
             List<String> parts = parse(input);
             if (parts.isEmpty()) continue;
 
-            // Check for pipeline
             if (parts.contains("|")) {
                 List<List<String>> segments = splitPipe(parts);
                 runPipeline(segments);
@@ -350,8 +431,7 @@ public class Main {
             if (c.equals("type")) {
                 if (r.errFile != null) touchFile(r.errFile, r.appendErr);
                 String t = r.cmd.size() > 1 ? r.cmd.get(1) : "";
-                Set<String> builtins = new HashSet<>(Arrays.asList("echo", "exit", "type", "jobs"));
-                String res = builtins.contains(t)
+                String res = BUILTINS.contains(t)
                     ? t + " is a shell builtin\n"
                     : (findExecutable(t) != null
                         ? t + " is " + findExecutable(t) + "\n"
@@ -365,7 +445,6 @@ public class Main {
                 if (r.outFile != null) touchFile(r.outFile, r.appendOut);
 
                 List<Job> toRemove = new ArrayList<>();
-
                 for (int i = 0; i < jobList.size(); i++) {
                     Job j = jobList.get(i);
                     String marker;
@@ -385,7 +464,6 @@ public class Main {
                         writeOutput(r, "[" + j.number + "]" + marker + "  " + status + j.command + "\n");
                     }
                 }
-
                 jobList.removeAll(toRemove);
                 continue;
             }
