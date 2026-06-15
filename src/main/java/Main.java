@@ -18,7 +18,7 @@ public class Main {
     }
     static List<Job> jobList = new ArrayList<>();
 
-    private static final Set<String> BUILTINS = new HashSet<>(Arrays.asList("echo", "exit", "type", "jobs", "pwd"));
+    private static final Set<String> BUILTINS = new HashSet<>(Arrays.asList("echo", "exit", "type", "jobs", "pwd", "cd"));
 
     private static String findExecutable(String cmd) {
         String path = System.getenv("PATH");
@@ -207,7 +207,17 @@ public class Main {
                 String status = String.format("%-24s", "Running");
                 ps.println("[" + j.number + "]" + marker + "  " + status + j.command);
             }
-        }
+        } else if (c.equals("cd")) {
+    String dir = r.cmd.size() > 1 ? r.cmd.get(1) : System.getProperty("user.home");
+    if (dir.equals("~")) dir = System.getProperty("user.home");
+    File f = new File(dir);
+    if (!f.isAbsolute()) f = new File(System.getProperty("user.dir"), dir);
+    if (f.exists() && f.isDirectory()) {
+        System.setProperty("user.dir", f.getCanonicalPath());
+    } else {
+        System.err.print("cd: " + dir + ": No such file or directory\n");
+    }
+}
     }
 
     private static void runPipeline(List<List<String>> segments) throws Exception {
@@ -431,7 +441,18 @@ public class Main {
                 writeOutput(r, System.getProperty("user.dir") + "\n");
                 continue;
             }
-
+            if (c.equals("cd")) {
+    String dir = r.cmd.size() > 1 ? r.cmd.get(1) : System.getProperty("user.home");
+    if (dir.equals("~")) dir = System.getProperty("user.home");
+    File f = new File(dir);
+    if (!f.isAbsolute()) f = new File(System.getProperty("user.dir"), dir);
+    if (f.exists() && f.isDirectory()) {
+        System.setProperty("user.dir", f.getCanonicalPath());
+    } else {
+        System.err.print("cd: " + dir + ": No such file or directory\n");
+    }
+    continue;
+}
             if (c.equals("jobs")) {
                 if (r.errFile != null) touchFile(r.errFile, r.appendErr);
                 if (r.outFile != null) touchFile(r.outFile, r.appendOut);
