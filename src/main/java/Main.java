@@ -17,7 +17,6 @@ public class Main {
         }
     }
     static List<Job> jobList = new ArrayList<>();
-    static int nextJobNumber = 1;
 
     private static String findExecutable(String cmd) {
         String path = System.getenv("PATH");
@@ -68,6 +67,22 @@ public class Main {
 
         if (cur.length() > 0) out.add(cur.toString());
         return out;
+    }
+
+    // Split token list on "|" into segments
+    private static List<List<String>> splitPipe(List<String> parts) {
+        List<List<String>> segments = new ArrayList<>();
+        List<String> cur = new ArrayList<>();
+        for (String t : parts) {
+            if (t.equals("|")) {
+                segments.add(cur);
+                cur = new ArrayList<>();
+            } else {
+                cur.add(t);
+            }
+        }
+        segments.add(cur);
+        return segments;
     }
 
     static class R {
@@ -156,12 +171,101 @@ public class Main {
     }
 
     private static int nextJobNumber() {
-    Set<Integer> used = new HashSet<>();
-    for (Job j : jobList) used.add(j.number);
-    int n = 1;
-    while (used.contains(n)) n++;
-    return n;
-}
+        Set<Integer> used = new HashSet<>();
+        for (Job j : jobList) used.add(j.number);
+        int n = 1;
+        while (used.contains(n)) n++;
+        return n;
+    }
+
+    // Run a pipeline of 2+ commands
+    private static void runPipeline(List<List<String>> segments) throws Exception {
+        int n = segments.size();
+        Process[] procs = new Process[n];
+
+        // Extract last segment's redirections
+        List<String> lastSeg = segments.get(n - 1);
+        R lastR = extract(new ArrayList<>(lastSeg));
+
+        Process prev = null;
+
+        for (int i = 0; i < n; i++) {
+            List<String> seg = segments.get(i);
+            R r = extract(new ArrayList<>(seg));
+
+            if (r.cmd.isEmpty()) continue;
+
+            String exe = findExecutable(r.cmd.get(0));
+            if (exe == null) {
+                System.err.print(r.cmd.get(0) + ": command not found\n");
+                return;
+            }
+
+            ProcessBuilder pb = new ProcessBuilder(new ArrayList<>(r.cmd));
+
+            // stdin: inherit for first, pipe from prev for rest
+            if (i == 0) {
+                pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+            } else {
+                // stdin comes from previous process's stdout via pipe (set below)
+            }
+
+            // stdout: pipe to next for all but last; last uses INHERIT or file
+            if (i < n - 1) {
+                pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
+            } else {
+                if (lastR.outFile != null) {
+                    ensureDir(lastR.outFile);
+                    pb.redirectOutput(lastR.appendOut
+                        ? ProcessBuilder.Redirect.appendTo(new File(lastR.outFile))
+                        : ProcessBuilder.Redirect.to(new File(lastR.outFile)));
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                }
+            }
+
+            // stderr: always inherit (or redirect if specified on last segment)
+            if (i == n - 1 && lastR.errFile != null) {
+                ensureDir(lastR.errFile);
+                pb.redirectError(lastR.appendErr
+                    ? ProcessBuilder.Redirect.appendTo(new File(lastR.errFile))
+                    : ProcessBuilder.Redirect.to(new File(lastR.errFile)));
+            } else {
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+            }
+
+            Process p = pb.start();
+
+            // Connect previous process's stdout to this process's stdin via thread
+            if (prev != null) {
+                final Process prevFinal = prev;
+                final Process curFinal = p;
+                Thread pipe = new Thread(() -> {
+                    try {
+                        InputStream in = prevFinal.getInputStream();
+                        OutputStream out = curFinal.getOutputStream();
+                        byte[] buf = new byte[4096];
+                        int len;
+                        while ((len = in.read(buf)) != -1) {
+                            out.write(buf, 0, len);
+                            out.flush();
+                        }
+                        out.close();
+                    } catch (IOException e) {
+                        // pipe broken, that's ok
+                    }
+                });
+                pipe.setDaemon(true);
+                pipe.start();
+            }
+
+            procs[i] = p;
+            prev = p;
+        }
+
+        // Wait for last process to finish
+        if (procs[n - 1] != null) procs[n - 1].waitFor();
+    }
 
     private static void runExternal(R r) throws Exception {
         String exe = findExecutable(r.cmd.get(0));
@@ -208,7 +312,7 @@ public class Main {
         Scanner sc = new Scanner(System.in);
 
         while (true) {
-            reapJobs(); // reap before each prompt
+            reapJobs();
             System.out.print("$ ");
             System.out.flush();
 
@@ -217,6 +321,13 @@ public class Main {
 
             List<String> parts = parse(input);
             if (parts.isEmpty()) continue;
+
+            // Check for pipeline
+            if (parts.contains("|")) {
+                List<List<String>> segments = splitPipe(parts);
+                runPipeline(segments);
+                continue;
+            }
 
             R r = extract(parts);
             if (r.cmd.isEmpty()) continue;
