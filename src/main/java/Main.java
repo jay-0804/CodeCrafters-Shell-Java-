@@ -8,10 +8,12 @@ public class Main {
         int number;
         long pid;
         String command;
-        Job(int number, long pid, String command) {
+        Process process;
+        Job(int number, long pid, String command, Process process) {
             this.number = number;
             this.pid = pid;
             this.command = command;
+            this.process = process;
         }
     }
     static List<Job> jobList = new ArrayList<>();
@@ -162,7 +164,7 @@ public class Main {
         if (r.background) {
             int jobNum = nextJobNumber++;
             String cmdStr = String.join(" ", r.cmd) + " &";
-            jobList.add(new Job(jobNum, p.pid(), cmdStr));
+            jobList.add(new Job(jobNum, p.pid(), cmdStr, p));
             System.out.println("[" + jobNum + "] " + p.pid());
             System.out.flush();
         } else {
@@ -214,23 +216,35 @@ public class Main {
                 continue;
             }
 
-            // jobs builtin - list background jobs
-            // jobs builtin - list background jobs
-if (c.equals("jobs")) {
-    if (r.errFile != null) touchFile(r.errFile, r.appendErr);
-    if (r.outFile != null) touchFile(r.outFile, r.appendOut);
-    for (int i = 0; i < jobList.size(); i++) {
-        Job j = jobList.get(i);
-        String marker;
-        if (i == jobList.size() - 1)      marker = "+";  // most recent
-        else if (i == jobList.size() - 2)  marker = "-";  // second most recent
-        else                               marker = " ";  // all others
-        String status = String.format("%-24s", "Running");
-        String line = "[" + j.number + "]" + marker + "  " + status + j.command + "\n";
-        writeOutput(r, line);
-    }
-    continue;
-}
+            if (c.equals("jobs")) {
+                if (r.errFile != null) touchFile(r.errFile, r.appendErr);
+                if (r.outFile != null) touchFile(r.outFile, r.appendOut);
+
+                List<Job> toRemove = new ArrayList<>();
+
+                for (int i = 0; i < jobList.size(); i++) {
+                    Job j = jobList.get(i);
+                    String marker;
+                    if (i == jobList.size() - 1)      marker = "+";
+                    else if (i == jobList.size() - 2)  marker = "-";
+                    else                               marker = " ";
+
+                    if (!j.process.isAlive()) {
+                        String cmdNoBg = j.command.endsWith(" &")
+                            ? j.command.substring(0, j.command.length() - 2)
+                            : j.command;
+                        String status = String.format("%-24s", "Done");
+                        writeOutput(r, "[" + j.number + "]" + marker + "  " + status + cmdNoBg + "\n");
+                        toRemove.add(j);
+                    } else {
+                        String status = String.format("%-24s", "Running");
+                        writeOutput(r, "[" + j.number + "]" + marker + "  " + status + j.command + "\n");
+                    }
+                }
+
+                jobList.removeAll(toRemove);
+                continue;
+            }
 
             runExternal(r);
         }
