@@ -3,6 +3,7 @@ import java.util.*;
 
 public class Main {
 
+    // ---------------- REDIRECTION MODEL ----------------
     static class R {
         String outFile = null;
         String errFile = null;
@@ -11,7 +12,7 @@ public class Main {
         List<String> cmd = new ArrayList<>();
     }
 
-    // ---------------- EXEC FIND ----------------
+    // ---------------- EXEC LOOKUP ----------------
     private static String findExecutable(String cmd) {
         String path = System.getenv("PATH");
         if (path == null) return null;
@@ -23,7 +24,7 @@ public class Main {
         return null;
     }
 
-    // ---------------- PARSE ----------------
+    // ---------------- PARSER ----------------
     private static List<String> parse(String input) {
         List<String> out = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
@@ -63,7 +64,7 @@ public class Main {
         return out;
     }
 
-    // ---------------- EXTRACT REDIRECTS ----------------
+    // ---------------- EXTRACT ----------------
     private static R extract(List<String> parts) {
         R r = new R();
 
@@ -101,39 +102,52 @@ public class Main {
         return r;
     }
 
-    // ---------------- FILE WRITE SAFE ----------------
+    // ---------------- FILE SAFETY ----------------
+    private static void ensureDir(String file) {
+        File f = new File(file);
+        File parent = f.getParentFile();
+        if (parent != null) parent.mkdirs();
+    }
+
     private static void writeFile(String file, boolean append, String text) {
         try {
-            if (file == null) {
-                System.out.print(text);
-                return;
-            }
-
-            File f = new File(file);
-            File parent = f.getParentFile();
-
-            if (parent != null) parent.mkdirs(); // 🔥 FIX for VZ4
-
-            FileOutputStream fos = new FileOutputStream(f, append);
+            ensureDir(file);
+            FileOutputStream fos = new FileOutputStream(file, append);
             fos.write(text.getBytes());
             fos.close();
-
         } catch (Exception ignored) {}
     }
 
     private static void writeOut(R r, String text) {
-        writeFile(r.outFile, r.appendOut, text);
+        if (r.outFile == null) System.out.print(text);
+        else writeFile(r.outFile, r.appendOut, text);
     }
 
     private static void writeErr(R r, String text) {
-        writeFile(r.errFile, r.appendErr, text);
+        if (r.errFile == null) System.out.print(text);
+        else writeFile(r.errFile, r.appendErr, text);
     }
 
-    // ---------------- EXECUTE EXTERNAL ----------------
+    // ---------------- EXECUTION ----------------
     private static void runExternal(R r) throws Exception {
 
-        ProcessBuilder pb = new ProcessBuilder(r.cmd);
+        List<String> cmd = new ArrayList<>(r.cmd);
+
+        // -------- BACKGROUND JOB SUPPORT --------
+        boolean background = false;
+
+        if (!cmd.isEmpty() && cmd.get(cmd.size() - 1).equals("&")) {
+            background = true;
+            cmd.remove(cmd.size() - 1);
+        }
+
+        ProcessBuilder pb = new ProcessBuilder(cmd);
         Process p = pb.start();
+
+        if (background) {
+            System.out.println("[1] " + p.pid());
+            return;
+        }
 
         String stdout = new String(p.getInputStream().readAllBytes());
         String stderr = new String(p.getErrorStream().readAllBytes());
@@ -157,46 +171,47 @@ public class Main {
             if (parts.isEmpty()) continue;
 
             R r = extract(parts);
-            List<String> cmd = r.cmd;
 
-            if (cmd.isEmpty()) continue;
+            if (r.cmd.isEmpty()) continue;
 
-            String c = cmd.get(0);
+            String c = r.cmd.get(0);
 
             // exit
             if (c.equals("exit")) break;
 
-            // jobs builtin
+            // jobs (empty for now)
             if (c.equals("jobs")) continue;
 
-            // echo builtin
+            // echo
             if (c.equals("echo")) {
                 StringBuilder sb = new StringBuilder();
-                for (int i = 1; i < cmd.size(); i++) {
+                for (int i = 1; i < r.cmd.size(); i++) {
                     if (i > 1) sb.append(" ");
-                    sb.append(cmd.get(i));
+                    sb.append(r.cmd.get(i));
                 }
                 writeOut(r, sb.toString() + "\n");
                 continue;
             }
 
-            // type builtin
+            // type
             if (c.equals("type")) {
-                String t = cmd.size() > 1 ? cmd.get(1) : "";
+                String t = r.cmd.size() > 1 ? r.cmd.get(1) : "";
                 String res;
 
                 if (t.equals("echo") || t.equals("exit") || t.equals("type") || t.equals("jobs")) {
                     res = t + " is a shell builtin\n";
                 } else {
                     String exe = findExecutable(t);
-                    res = (exe != null) ? t + " is " + exe + "\n" : t + ": not found\n";
+                    res = (exe != null)
+                            ? t + " is " + exe + "\n"
+                            : t + ": not found\n";
                 }
 
                 writeOut(r, res);
                 continue;
             }
 
-            // external command
+            // external
             runExternal(r);
         }
 
