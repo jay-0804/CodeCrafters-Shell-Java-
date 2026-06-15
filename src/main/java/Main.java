@@ -131,6 +131,30 @@ public class Main {
         }
     }
 
+    private static void reapJobs() {
+        List<Job> toRemove = new ArrayList<>();
+
+        for (int i = 0; i < jobList.size(); i++) {
+            Job j = jobList.get(i);
+            if (!j.process.isAlive()) {
+                String marker;
+                if (i == jobList.size() - 1)      marker = "+";
+                else if (i == jobList.size() - 2)  marker = "-";
+                else                               marker = " ";
+
+                String cmdNoBg = j.command.endsWith(" &")
+                    ? j.command.substring(0, j.command.length() - 2)
+                    : j.command;
+                String status = String.format("%-24s", "Done");
+                System.out.print("[" + j.number + "]" + marker + "  " + status + cmdNoBg + "\n");
+                System.out.flush();
+                toRemove.add(j);
+            }
+        }
+
+        jobList.removeAll(toRemove);
+    }
+
     private static void runExternal(R r) throws Exception {
         String exe = findExecutable(r.cmd.get(0));
         if (exe == null) {
@@ -176,6 +200,7 @@ public class Main {
         Scanner sc = new Scanner(System.in);
 
         while (true) {
+            reapJobs(); // reap before each prompt
             System.out.print("$ ");
             System.out.flush();
 
