@@ -26,7 +26,6 @@ public class Main {
                 else cur.append(c);
                 continue;
             }
-
             if (dq) {
                 if (c == '"') { dq = false; continue; }
                 if (c == '\\' && i + 1 < input.length()) {
@@ -41,16 +40,13 @@ public class Main {
 
             if (c == '\'') { sq = true; continue; }
             if (c == '"')  { dq = true; continue; }
-
             if (c == '\\' && i + 1 < input.length()) {
                 cur.append(input.charAt(i + 1)); i++; continue;
             }
-
             if (Character.isWhitespace(c)) {
                 if (cur.length() > 0) { out.add(cur.toString()); cur.setLength(0); }
                 continue;
             }
-
             cur.append(c);
         }
 
@@ -84,7 +80,6 @@ public class Main {
                 default: r.cmd.add(t);
             }
         }
-
         return r;
     }
 
@@ -93,12 +88,9 @@ public class Main {
         if (parent != null) parent.mkdirs();
     }
 
-    // Creates the file if it doesn't exist (touch), used for redirect targets
     private static void touchFile(String filePath, boolean append) throws Exception {
         ensureDir(filePath);
-        try (FileOutputStream fos = new FileOutputStream(filePath, append)) {
-            // just create/open the file, write nothing
-        }
+        try (FileOutputStream fos = new FileOutputStream(filePath, append)) {}
     }
 
     private static void writeOutput(R r, String text) throws Exception {
@@ -130,11 +122,8 @@ public class Main {
             return;
         }
 
-        List<String> processCommand = new ArrayList<>();
-        processCommand.add(exe);
-        processCommand.addAll(r.cmd.subList(1, r.cmd.size()));
-
-        ProcessBuilder pb = new ProcessBuilder(processCommand);
+        // Use original r.cmd so argv[0] stays as the original name (not full path)
+        ProcessBuilder pb = new ProcessBuilder(new ArrayList<>(r.cmd));
 
         if (r.outFile != null) {
             ensureDir(r.outFile);
@@ -185,9 +174,7 @@ public class Main {
             if (c.equals("exit")) break;
 
             if (c.equals("echo")) {
-                // Touch errFile so it exists even though echo produces no stderr
                 if (r.errFile != null) touchFile(r.errFile, r.appendErr);
-
                 StringBuilder sb = new StringBuilder();
                 for (int i = 1; i < r.cmd.size(); i++) {
                     if (i > 1) sb.append(" ");
@@ -198,9 +185,7 @@ public class Main {
             }
 
             if (c.equals("type")) {
-                // Touch errFile so it exists even though type produces no stderr
                 if (r.errFile != null) touchFile(r.errFile, r.appendErr);
-
                 String t = r.cmd.size() > 1 ? r.cmd.get(1) : "";
                 Set<String> builtins = new HashSet<>(Arrays.asList("echo", "exit", "type", "jobs"));
                 String res = builtins.contains(t)
