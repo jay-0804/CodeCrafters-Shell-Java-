@@ -3,7 +3,10 @@ import java.util.*;
 
 public class Main {
 
-    // ---------- EXEC LOOKUP ----------
+    // ---------- JOB COUNTER ----------
+    static int jobCounter = 1;
+
+    // ---------- FIND EXECUTABLE ----------
     private static String findExecutable(String cmd) {
         String path = System.getenv("PATH");
         if (path == null) return null;
@@ -80,7 +83,7 @@ public class Main {
         boolean appendErr = false;
     }
 
-    // ---------- EXTRACT ----------
+    // ---------- EXTRACT REDIRECTION ----------
     private static R extract(List<String> parts) {
         R r = new R();
 
@@ -119,12 +122,10 @@ public class Main {
     }
 
     // ---------- ENSURE DIR ----------
-    private static void ensureDir(String filePath) {
-        File f = new File(filePath);
-        File parent = f.getParentFile();
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs();
-        }
+    private static void ensureDir(String path) {
+        File f = new File(path);
+        File p = f.getParentFile();
+        if (p != null && !p.exists()) p.mkdirs();
     }
 
     // ---------- WRITE STDOUT ----------
@@ -151,8 +152,10 @@ public class Main {
         }
     }
 
-    // ---------- EXECUTE ----------
+    // ---------- FOREGROUND EXECUTION ----------
     private static void runExternal(R r) throws Exception {
+
+        if (r.cmd.isEmpty()) return;
 
         String exe = findExecutable(r.cmd.get(0));
 
@@ -163,11 +166,9 @@ public class Main {
 
         ProcessBuilder pb = new ProcessBuilder(r.cmd);
 
-        // STDOUT FIX (IMPORTANT: use File consistently)
         if (r.outFile != null) {
             File out = new File(r.outFile);
             ensureDir(r.outFile);
-
             pb.redirectOutput(
                     r.appendOut
                             ? ProcessBuilder.Redirect.appendTo(out)
@@ -177,11 +178,9 @@ public class Main {
             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
         }
 
-        // STDERR FIX (IMPORTANT)
         if (r.errFile != null) {
             File err = new File(r.errFile);
             ensureDir(r.errFile);
-
             pb.redirectError(
                     r.appendErr
                             ? ProcessBuilder.Redirect.appendTo(err)
@@ -193,6 +192,20 @@ public class Main {
 
         Process p = pb.start();
         p.waitFor();
+    }
+
+    // ---------- BACKGROUND EXECUTION ----------
+    private static void runBackground(List<String> cmd, R r) throws Exception {
+
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+
+        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+        Process p = pb.start();
+
+        System.out.println("[" + jobCounter + "] " + p.pid());
+        jobCounter++;
     }
 
     // ---------- MAIN ----------
@@ -237,9 +250,9 @@ public class Main {
                 if (t.equals("echo") || t.equals("exit") || t.equals("type") || t.equals("jobs")) {
                     res = t + " is a shell builtin\n";
                 } else {
-                    String exePath = findExecutable(t);
-                    res = (exePath != null)
-                            ? t + " is " + exePath + "\n"
+                    String exe = findExecutable(t);
+                    res = (exe != null)
+                            ? t + " is " + exe + "\n"
                             : t + ": not found\n";
                 }
 
@@ -247,13 +260,24 @@ public class Main {
                 continue;
             }
 
-            // jobs (EMPTY BUILTIN REQUIRED)
-            if (c.equals("jobs")) {
-                continue;
+            // jobs builtin (empty for now)
+            if (c.equals("jobs")) continue;
+
+            // ---------- BACKGROUND CHECK ----------
+            boolean background = false;
+
+            if (cmd.get(cmd.size() - 1).equals("&")) {
+                background = true;
+                cmd = new ArrayList<>(cmd);
+                cmd.remove(cmd.size() - 1);
             }
 
-            // external
-            runExternal(r);
+            // execute
+            if (background) {
+                runBackground(cmd, r);
+            } else {
+                runExternal(r);
+            }
         }
 
         sc.close();
