@@ -122,7 +122,8 @@ public class Main {
     private static void runExternalCommand(
             List<String> commandParts,
             String outputFile,
-            String errorFile)
+            String errorFile,
+            boolean appendOutput)
             throws IOException, InterruptedException {
 
         String executablePath = findExecutable(commandParts.get(0));
@@ -152,14 +153,24 @@ public class Main {
                 new ProcessBuilder(commandParts);
 
         if (outputFile != null) {
-            processBuilder.redirectOutput(new File(outputFile));
+
+            if (appendOutput) {
+                processBuilder.redirectOutput(
+                        ProcessBuilder.Redirect.appendTo(
+                                new File(outputFile)));
+            } else {
+                processBuilder.redirectOutput(
+                        new File(outputFile));
+            }
+
         } else {
             processBuilder.redirectOutput(
                     ProcessBuilder.Redirect.INHERIT);
         }
 
         if (errorFile != null) {
-            processBuilder.redirectError(new File(errorFile));
+            processBuilder.redirectError(
+                    new File(errorFile));
         } else {
             processBuilder.redirectError(
                     ProcessBuilder.Redirect.INHERIT);
@@ -187,6 +198,7 @@ public class Main {
 
             String outputFile = null;
             String errorFile = null;
+            boolean appendOutput = false;
 
             for (int i = 0; i < parts.size(); i++) {
 
@@ -196,6 +208,18 @@ public class Main {
 
                     if (i + 1 < parts.size()) {
                         outputFile = parts.get(i + 1);
+                        appendOutput = false;
+                    }
+
+                    parts = new ArrayList<>(parts.subList(0, i));
+                    break;
+                }
+
+                if (token.equals(">>") || token.equals("1>>")) {
+
+                    if (i + 1 < parts.size()) {
+                        outputFile = parts.get(i + 1);
+                        appendOutput = true;
                     }
 
                     parts = new ArrayList<>(parts.subList(0, i));
@@ -245,7 +269,9 @@ public class Main {
 
                     try (PrintStream ps =
                                  new PrintStream(
-                                         new FileOutputStream(outputFile))) {
+                                         new FileOutputStream(
+                                                 outputFile,
+                                                 appendOutput))) {
 
                         ps.println(output);
                     }
@@ -291,7 +317,9 @@ public class Main {
 
                     try (PrintStream ps =
                                  new PrintStream(
-                                         new FileOutputStream(outputFile))) {
+                                         new FileOutputStream(
+                                                 outputFile,
+                                                 appendOutput))) {
 
                         ps.println(result);
                     }
@@ -307,7 +335,11 @@ public class Main {
                 continue;
             }
 
-            runExternalCommand(parts, outputFile, errorFile);
+            runExternalCommand(
+                    parts,
+                    outputFile,
+                    errorFile,
+                    appendOutput);
         }
 
         scanner.close();
