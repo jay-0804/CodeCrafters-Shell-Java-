@@ -1,6 +1,6 @@
 import java.io.File;
 import java.io.IOException;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
 
@@ -28,10 +28,44 @@ public class Main {
         return null;
     }
 
-    private static void runExternalCommand(String input)
-            throws IOException, InterruptedException {
+    private static List<String> parseCommand(String input) {
 
-        List<String> commandParts = Arrays.asList(input.split(" "));
+        List<String> tokens = new ArrayList<>();
+
+        StringBuilder current = new StringBuilder();
+
+        boolean inSingleQuotes = false;
+
+        for (int i = 0; i < input.length(); i++) {
+
+            char ch = input.charAt(i);
+
+            if (ch == '\'') {
+                inSingleQuotes = !inSingleQuotes;
+                continue;
+            }
+
+            if (Character.isWhitespace(ch) && !inSingleQuotes) {
+
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+
+            } else {
+                current.append(ch);
+            }
+        }
+
+        if (current.length() > 0) {
+            tokens.add(current.toString());
+        }
+
+        return tokens;
+    }
+
+    private static void runExternalCommand(List<String> commandParts)
+            throws IOException, InterruptedException {
 
         String executablePath = findExecutable(commandParts.get(0));
 
@@ -39,6 +73,8 @@ public class Main {
             System.out.println(commandParts.get(0) + ": command not found");
             return;
         }
+
+        commandParts.set(0, executablePath);
 
         ProcessBuilder processBuilder = new ProcessBuilder(commandParts);
 
@@ -59,40 +95,71 @@ public class Main {
 
             String input = scanner.nextLine();
 
-            if (input.equals("exit") || input.equals("exit 0")) {
-                break;
-            }
+            List<String> parts = parseCommand(input);
 
-            if (input.startsWith("echo ")) {
-                System.out.println(input.substring(5));
+            if (parts.isEmpty()) {
                 continue;
             }
 
-            if (input.startsWith("type ")) {
+            String command = parts.get(0);
 
-                String command = input.substring(5);
+            if (command.equals("exit")) {
 
-                if (command.equals("echo")
-                        || command.equals("exit")
-                        || command.equals("type")) {
+                if (parts.size() > 1 && parts.get(1).equals("0")) {
+                    break;
+                }
 
-                    System.out.println(command + " is a shell builtin");
+                if (parts.size() == 1) {
+                    break;
+                }
+            }
+
+            if (command.equals("echo")) {
+
+                StringBuilder output = new StringBuilder();
+
+                for (int i = 1; i < parts.size(); i++) {
+
+                    if (i > 1) {
+                        output.append(" ");
+                    }
+
+                    output.append(parts.get(i));
+                }
+
+                System.out.println(output);
+                continue;
+            }
+
+            if (command.equals("type")) {
+
+                if (parts.size() < 2) {
+                    continue;
+                }
+
+                String target = parts.get(1);
+
+                if (target.equals("echo")
+                        || target.equals("exit")
+                        || target.equals("type")) {
+
+                    System.out.println(target + " is a shell builtin");
 
                 } else {
 
-                    String executable = findExecutable(command);
+                    String executable = findExecutable(target);
 
                     if (executable != null) {
-                        System.out.println(command + " is " + executable);
+                        System.out.println(target + " is " + executable);
                     } else {
-                        System.out.println(command + ": not found");
+                        System.out.println(target + ": not found");
                     }
                 }
 
                 continue;
             }
 
-            runExternalCommand(input);
+            runExternalCommand(parts);
         }
 
         scanner.close();
