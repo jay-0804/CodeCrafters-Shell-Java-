@@ -73,13 +73,14 @@ public class Main {
 
     // ---------- REDIRECT MODEL ----------
     static class R {
-        String outFile;
-        String errFile;
-        boolean appendOut;
-        boolean appendErr;
+        String outFile = null;
+        String errFile = null;
+        boolean appendOut = false;
+        boolean appendErr = false;
         List<String> cmd = new ArrayList<>();
     }
 
+    // ---------- EXTRACT ----------
     private static R extract(List<String> parts) {
         R r = new R();
 
@@ -114,41 +115,47 @@ public class Main {
         return r;
     }
 
-    // ---------- ENSURE DIR ----------
-    private static void ensureDir(String filePath) {
+    // ---------- ENSURE FILE EXISTS (🔥 FIX FOR VZ4) ----------
+    private static void ensureFile(String filePath) throws Exception {
+        if (filePath == null) return;
+
         File f = new File(filePath);
-        File p = f.getParentFile();
-        if (p != null) p.mkdirs();
+        File parent = f.getParentFile();
+        if (parent != null) parent.mkdirs();
+
+        if (!f.exists()) f.createNewFile();
     }
 
-    // ---------- BUILTIN OUTPUT ----------
-    private static void write(String text, R r) throws Exception {
+    // ---------- WRITE OUTPUT ----------
+    private static void writeOut(R r, String text) throws Exception {
         if (r.outFile == null) {
             System.out.print(text);
         } else {
-            ensureDir(r.outFile);
+            ensureFile(r.outFile);
             try (FileOutputStream fos = new FileOutputStream(r.outFile, r.appendOut)) {
                 fos.write(text.getBytes());
             }
         }
     }
 
-    // ---------- EXTERNAL ----------
+    private static void writeErr(R r, String text) throws Exception {
+        if (r.errFile == null) {
+            System.out.print(text);
+        } else {
+            ensureFile(r.errFile);
+            try (FileOutputStream fos = new FileOutputStream(r.errFile, r.appendErr)) {
+                fos.write(text.getBytes());
+            }
+        }
+    }
+
+    // ---------- EXECUTE EXTERNAL ----------
     private static void runExternal(R r) throws Exception {
 
         String exe = findExecutable(r.cmd.get(0));
 
         if (exe == null) {
-            String msg = r.cmd.get(0) + ": command not found\n";
-
-            if (r.errFile == null) {
-                System.out.print(msg);
-            } else {
-                ensureDir(r.errFile);
-                try (FileOutputStream fos = new FileOutputStream(r.errFile, r.appendErr)) {
-                    fos.write(msg.getBytes());
-                }
-            }
+            writeErr(r, r.cmd.get(0) + ": command not found\n");
             return;
         }
 
@@ -156,7 +163,7 @@ public class Main {
 
         if (r.outFile != null) {
             File out = new File(r.outFile);
-            ensureDir(r.outFile);
+            ensureFile(r.outFile);
             pb.redirectOutput(r.appendOut
                     ? ProcessBuilder.Redirect.appendTo(out)
                     : ProcessBuilder.Redirect.to(out));
@@ -166,7 +173,7 @@ public class Main {
 
         if (r.errFile != null) {
             File err = new File(r.errFile);
-            ensureDir(r.errFile);
+            ensureFile(r.errFile);
             pb.redirectError(r.appendErr
                     ? ProcessBuilder.Redirect.appendTo(err)
                     : ProcessBuilder.Redirect.to(err));
@@ -200,16 +207,18 @@ public class Main {
 
             if (c.equals("exit")) break;
 
+            // echo
             if (c.equals("echo")) {
                 StringBuilder sb = new StringBuilder();
                 for (int i = 1; i < cmd.size(); i++) {
                     if (i > 1) sb.append(" ");
                     sb.append(cmd.get(i));
                 }
-                write(sb.toString() + "\n", r);
+                writeOut(r, sb.toString() + "\n");
                 continue;
             }
 
+            // type
             if (c.equals("type")) {
                 String t = cmd.size() > 1 ? cmd.get(1) : "";
 
@@ -223,12 +232,14 @@ public class Main {
                             : t + ": not found\n";
                 }
 
-                write(res, r);
+                writeOut(r, res);
                 continue;
             }
 
+            // jobs builtin (empty)
             if (c.equals("jobs")) continue;
 
+            // external
             runExternal(r);
         }
 
