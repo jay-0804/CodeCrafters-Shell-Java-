@@ -3,7 +3,7 @@ import java.util.*;
 
 public class Main {
 
-    // ---------- EXEC LOOKUP ----------
+    // ---------- FIND EXEC ----------
     private static String findExecutable(String cmd) {
         String path = System.getenv("PATH");
         if (path == null) return null;
@@ -71,16 +71,15 @@ public class Main {
         return out;
     }
 
-    // ---------- REDIRECTION MODEL ----------
+    // ---------- REDIRECT MODEL ----------
     static class R {
-        String outFile = null;
-        String errFile = null;
-        boolean appendOut = false;
-        boolean appendErr = false;
+        String outFile;
+        String errFile;
+        boolean appendOut;
+        boolean appendErr;
         List<String> cmd = new ArrayList<>();
     }
 
-    // ---------- EXTRACT ----------
     private static R extract(List<String> parts) {
         R r = new R();
 
@@ -91,7 +90,6 @@ public class Main {
                 case ">":
                 case "1>":
                     r.outFile = parts.get(++i);
-                    r.appendOut = false;
                     break;
 
                 case ">>":
@@ -102,7 +100,6 @@ public class Main {
 
                 case "2>":
                     r.errFile = parts.get(++i);
-                    r.appendErr = false;
                     break;
 
                 case "2>>":
@@ -114,73 +111,71 @@ public class Main {
                     r.cmd.add(t);
             }
         }
-
         return r;
     }
 
-    // ---------- SAFE FILE WRITE ----------
-    private static void writeFile(String file, boolean append, String text) throws Exception {
-        if (file == null) return;
-
-        File f = new File(file);
-        File parent = f.getParentFile();
-        if (parent != null) parent.mkdirs(); // 🔥 CRITICAL FIX
-
-        try (PrintWriter pw = new PrintWriter(new FileOutputStream(f, append))) {
-            pw.print(text);
-        }
+    // ---------- ENSURE DIR ----------
+    private static void ensureDir(String filePath) {
+        File f = new File(filePath);
+        File p = f.getParentFile();
+        if (p != null) p.mkdirs();
     }
 
-    private static void writeOut(R r, String text) throws Exception {
+    // ---------- BUILTIN OUTPUT ----------
+    private static void write(String text, R r) throws Exception {
         if (r.outFile == null) {
             System.out.print(text);
         } else {
-            writeFile(r.outFile, r.appendOut, text);
+            ensureDir(r.outFile);
+            try (FileOutputStream fos = new FileOutputStream(r.outFile, r.appendOut)) {
+                fos.write(text.getBytes());
+            }
         }
     }
 
-    private static void writeErr(R r, String text) throws Exception {
-        if (r.errFile == null) {
-            System.out.print(text);
-        } else {
-            writeFile(r.errFile, r.appendErr, text);
-        }
-    }
-
-    // ---------- EXECUTE EXTERNAL ----------
+    // ---------- EXTERNAL ----------
     private static void runExternal(R r) throws Exception {
 
         String exe = findExecutable(r.cmd.get(0));
 
         if (exe == null) {
-            writeErr(r, r.cmd.get(0) + ": command not found\n");
+            String msg = r.cmd.get(0) + ": command not found\n";
+
+            if (r.errFile == null) {
+                System.out.print(msg);
+            } else {
+                ensureDir(r.errFile);
+                try (FileOutputStream fos = new FileOutputStream(r.errFile, r.appendErr)) {
+                    fos.write(msg.getBytes());
+                }
+            }
             return;
         }
 
         ProcessBuilder pb = new ProcessBuilder(r.cmd);
 
-        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
-        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        if (r.outFile != null) {
+            File out = new File(r.outFile);
+            ensureDir(r.outFile);
+            pb.redirectOutput(r.appendOut
+                    ? ProcessBuilder.Redirect.appendTo(out)
+                    : ProcessBuilder.Redirect.to(out));
+        } else {
+            pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+        }
+
+        if (r.errFile != null) {
+            File err = new File(r.errFile);
+            ensureDir(r.errFile);
+            pb.redirectError(r.appendErr
+                    ? ProcessBuilder.Redirect.appendTo(err)
+                    : ProcessBuilder.Redirect.to(err));
+        } else {
+            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+        }
 
         Process p = pb.start();
-
-        Thread t1 = new Thread(() -> {
-            try { p.getInputStream().transferTo(stdout); } catch (Exception ignored) {}
-        });
-
-        Thread t2 = new Thread(() -> {
-            try { p.getErrorStream().transferTo(stderr); } catch (Exception ignored) {}
-        });
-
-        t1.start();
-        t2.start();
-
         p.waitFor();
-        t1.join();
-        t2.join();
-
-        writeOut(r, stdout.toString());
-        writeErr(r, stderr.toString());
     }
 
     // ---------- MAIN ----------
@@ -199,23 +194,22 @@ public class Main {
             R r = extract(parts);
             List<String> cmd = r.cmd;
 
+            if (cmd.isEmpty()) continue;
+
             String c = cmd.get(0);
 
-            // exit
             if (c.equals("exit")) break;
 
-            // echo
             if (c.equals("echo")) {
                 StringBuilder sb = new StringBuilder();
                 for (int i = 1; i < cmd.size(); i++) {
                     if (i > 1) sb.append(" ");
                     sb.append(cmd.get(i));
                 }
-                writeOut(r, sb.toString() + "\n");
+                write(sb.toString() + "\n", r);
                 continue;
             }
 
-            // type
             if (c.equals("type")) {
                 String t = cmd.size() > 1 ? cmd.get(1) : "";
 
@@ -229,11 +223,10 @@ public class Main {
                             : t + ": not found\n";
                 }
 
-                writeOut(r, res);
+                write(res, r);
                 continue;
             }
 
-            // jobs builtin (empty)
             if (c.equals("jobs")) continue;
 
             runExternal(r);
