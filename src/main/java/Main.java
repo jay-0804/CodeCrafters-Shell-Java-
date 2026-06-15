@@ -215,19 +215,22 @@ public class Main {
             }
 
             // jobs builtin - list background jobs
-            if (c.equals("jobs")) {
-                if (r.errFile != null) touchFile(r.errFile, r.appendErr);
-                if (r.outFile != null) touchFile(r.outFile, r.appendOut);
-                for (int i = 0; i < jobList.size(); i++) {
-                    Job j = jobList.get(i);
-                    String marker = (i == jobList.size() - 1) ? "+" : "-";
-                    // "Running" padded to 24 chars total
-                    String status = String.format("%-24s", "Running");
-                    String line = "[" + j.number + "]" + marker + "  " + status + j.command + "\n";
-                    writeOutput(r, line);
-                }
-                continue;
-            }
+            // jobs builtin - list background jobs
+if (c.equals("jobs")) {
+    if (r.errFile != null) touchFile(r.errFile, r.appendErr);
+    if (r.outFile != null) touchFile(r.outFile, r.appendOut);
+    for (int i = 0; i < jobList.size(); i++) {
+        Job j = jobList.get(i);
+        String marker;
+        if (i == jobList.size() - 1)      marker = "+";  // most recent
+        else if (i == jobList.size() - 2)  marker = "-";  // second most recent
+        else                               marker = " ";  // all others
+        String status = String.format("%-24s", "Running");
+        String line = "[" + j.number + "]" + marker + "  " + status + j.command + "\n";
+        writeOutput(r, line);
+    }
+    continue;
+}
 
             runExternal(r);
         }
