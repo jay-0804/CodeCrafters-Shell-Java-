@@ -102,15 +102,30 @@ public class Main {
         return r;
     }
 
-    // ---------------- FILE SAFETY ----------------
+    // ---------------- FILE HELPERS ----------------
     private static void ensureDir(String file) {
         File f = new File(file);
         File parent = f.getParentFile();
         if (parent != null) parent.mkdirs();
     }
 
+    // 🔥 KEY FIX: always create file even if empty write
+    private static void touchFile(String file) {
+        try {
+            if (file == null) return;
+            ensureDir(file);
+            File f = new File(file);
+            if (!f.exists()) f.createNewFile();
+        } catch (Exception ignored) {}
+    }
+
     private static void writeFile(String file, boolean append, String text) {
         try {
+            if (file == null) {
+                System.out.print(text);
+                return;
+            }
+
             ensureDir(file);
             FileOutputStream fos = new FileOutputStream(file, append);
             fos.write(text.getBytes());
@@ -119,11 +134,13 @@ public class Main {
     }
 
     private static void writeOut(R r, String text) {
+        if (r.outFile != null) touchFile(r.outFile);
         if (r.outFile == null) System.out.print(text);
         else writeFile(r.outFile, r.appendOut, text);
     }
 
     private static void writeErr(R r, String text) {
+        if (r.errFile != null) touchFile(r.errFile);
         if (r.errFile == null) System.out.print(text);
         else writeFile(r.errFile, r.appendErr, text);
     }
@@ -133,7 +150,7 @@ public class Main {
 
         List<String> cmd = new ArrayList<>(r.cmd);
 
-        // -------- BACKGROUND JOB SUPPORT --------
+        // background support
         boolean background = false;
 
         if (!cmd.isEmpty() && cmd.get(cmd.size() - 1).equals("&")) {
@@ -171,7 +188,6 @@ public class Main {
             if (parts.isEmpty()) continue;
 
             R r = extract(parts);
-
             if (r.cmd.isEmpty()) continue;
 
             String c = r.cmd.get(0);
@@ -179,7 +195,7 @@ public class Main {
             // exit
             if (c.equals("exit")) break;
 
-            // jobs (empty for now)
+            // jobs (empty)
             if (c.equals("jobs")) continue;
 
             // echo
@@ -196,8 +212,8 @@ public class Main {
             // type
             if (c.equals("type")) {
                 String t = r.cmd.size() > 1 ? r.cmd.get(1) : "";
-                String res;
 
+                String res;
                 if (t.equals("echo") || t.equals("exit") || t.equals("type") || t.equals("jobs")) {
                     res = t + " is a shell builtin\n";
                 } else {
