@@ -155,6 +155,14 @@ public class Main {
         jobList.removeAll(toRemove);
     }
 
+    private static int nextJobNumber() {
+    Set<Integer> used = new HashSet<>();
+    for (Job j : jobList) used.add(j.number);
+    int n = 1;
+    while (used.contains(n)) n++;
+    return n;
+}
+
     private static void runExternal(R r) throws Exception {
         String exe = findExecutable(r.cmd.get(0));
         if (exe == null) {
@@ -186,7 +194,7 @@ public class Main {
         Process p = pb.start();
 
         if (r.background) {
-            int jobNum = nextJobNumber++;
+            int jobNum = nextJobNumber();
             String cmdStr = String.join(" ", r.cmd) + " &";
             jobList.add(new Job(jobNum, p.pid(), cmdStr, p));
             System.out.println("[" + jobNum + "] " + p.pid());
