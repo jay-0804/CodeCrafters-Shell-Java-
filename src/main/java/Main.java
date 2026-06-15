@@ -123,7 +123,8 @@ public class Main {
             List<String> commandParts,
             String outputFile,
             String errorFile,
-            boolean appendOutput)
+            boolean appendOutput,
+            boolean appendError)
             throws IOException, InterruptedException {
 
         String executablePath = findExecutable(commandParts.get(0));
@@ -137,7 +138,9 @@ public class Main {
 
                 try (PrintStream ps =
                              new PrintStream(
-                                     new FileOutputStream(errorFile))) {
+                                     new FileOutputStream(
+                                             errorFile,
+                                             appendError))) {
 
                     ps.println(errorMessage);
                 }
@@ -169,8 +172,16 @@ public class Main {
         }
 
         if (errorFile != null) {
-            processBuilder.redirectError(
-                    new File(errorFile));
+
+            if (appendError) {
+                processBuilder.redirectError(
+                        ProcessBuilder.Redirect.appendTo(
+                                new File(errorFile)));
+            } else {
+                processBuilder.redirectError(
+                        new File(errorFile));
+            }
+
         } else {
             processBuilder.redirectError(
                     ProcessBuilder.Redirect.INHERIT);
@@ -198,7 +209,9 @@ public class Main {
 
             String outputFile = null;
             String errorFile = null;
+
             boolean appendOutput = false;
+            boolean appendError = false;
 
             for (int i = 0; i < parts.size(); i++) {
 
@@ -230,6 +243,18 @@ public class Main {
 
                     if (i + 1 < parts.size()) {
                         errorFile = parts.get(i + 1);
+                        appendError = false;
+                    }
+
+                    parts = new ArrayList<>(parts.subList(0, i));
+                    break;
+                }
+
+                if (token.equals("2>>")) {
+
+                    if (i + 1 < parts.size()) {
+                        errorFile = parts.get(i + 1);
+                        appendError = true;
                     }
 
                     parts = new ArrayList<>(parts.subList(0, i));
@@ -281,7 +306,9 @@ public class Main {
                 }
 
                 if (errorFile != null) {
-                    new FileOutputStream(errorFile).close();
+                    new FileOutputStream(
+                            errorFile,
+                            appendError).close();
                 }
 
                 continue;
@@ -329,7 +356,9 @@ public class Main {
                 }
 
                 if (errorFile != null) {
-                    new FileOutputStream(errorFile).close();
+                    new FileOutputStream(
+                            errorFile,
+                            appendError).close();
                 }
 
                 continue;
@@ -339,7 +368,8 @@ public class Main {
                     parts,
                     outputFile,
                     errorFile,
-                    appendOutput);
+                    appendOutput,
+                    appendError);
         }
 
         scanner.close();
