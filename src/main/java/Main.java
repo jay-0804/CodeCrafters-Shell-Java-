@@ -1,7 +1,7 @@
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
-import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
@@ -128,20 +128,41 @@ public class Main {
         String executablePath = findExecutable(commandParts.get(0));
 
         if (executablePath == null) {
-            System.out.println(commandParts.get(0) + ": command not found");
+
+            String errorMessage =
+                    commandParts.get(0) + ": command not found";
+
+            if (errorFile != null) {
+
+                try (PrintStream ps =
+                             new PrintStream(
+                                     new FileOutputStream(errorFile))) {
+
+                    ps.println(errorMessage);
+                }
+
+            } else {
+                System.out.println(errorMessage);
+            }
+
             return;
         }
 
-        ProcessBuilder processBuilder = new ProcessBuilder(commandParts);
+        ProcessBuilder processBuilder =
+                new ProcessBuilder(commandParts);
 
         if (outputFile != null) {
             processBuilder.redirectOutput(new File(outputFile));
-            processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
-        } else if (errorFile != null) {
-            processBuilder.redirectError(new File(errorFile));
-            processBuilder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
         } else {
-            processBuilder.inheritIO();
+            processBuilder.redirectOutput(
+                    ProcessBuilder.Redirect.INHERIT);
+        }
+
+        if (errorFile != null) {
+            processBuilder.redirectError(new File(errorFile));
+        } else {
+            processBuilder.redirectError(
+                    ProcessBuilder.Redirect.INHERIT);
         }
 
         Process process = processBuilder.start();
@@ -169,8 +190,9 @@ public class Main {
 
             for (int i = 0; i < parts.size(); i++) {
 
-                if (parts.get(i).equals(">") ||
-                        parts.get(i).equals("1>")) {
+                String token = parts.get(i);
+
+                if (token.equals(">") || token.equals("1>")) {
 
                     if (i + 1 < parts.size()) {
                         outputFile = parts.get(i + 1);
@@ -180,7 +202,7 @@ public class Main {
                     break;
                 }
 
-                if (parts.get(i).equals("2>")) {
+                if (token.equals("2>")) {
 
                     if (i + 1 < parts.size()) {
                         errorFile = parts.get(i + 1);
@@ -199,12 +221,9 @@ public class Main {
 
             if (command.equals("exit")) {
 
-                if (parts.size() == 1) {
-                    break;
-                }
-
-                if (parts.size() > 1 &&
-                        parts.get(1).equals("0")) {
+                if (parts.size() == 1
+                        || (parts.size() > 1
+                        && parts.get(1).equals("0"))) {
                     break;
                 }
             }
@@ -235,6 +254,10 @@ public class Main {
                     System.out.println(output);
                 }
 
+                if (errorFile != null) {
+                    new FileOutputStream(errorFile).close();
+                }
+
                 continue;
             }
 
@@ -245,7 +268,6 @@ public class Main {
                 }
 
                 String target = parts.get(1);
-
                 String result;
 
                 if (target.equals("echo")
@@ -276,6 +298,10 @@ public class Main {
 
                 } else {
                     System.out.println(result);
+                }
+
+                if (errorFile != null) {
+                    new FileOutputStream(errorFile).close();
                 }
 
                 continue;
