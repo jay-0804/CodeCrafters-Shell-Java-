@@ -121,7 +121,8 @@ public class Main {
 
     private static void runExternalCommand(
             List<String> commandParts,
-            String outputFile)
+            String outputFile,
+            String errorFile)
             throws IOException, InterruptedException {
 
         String executablePath = findExecutable(commandParts.get(0));
@@ -136,6 +137,9 @@ public class Main {
         if (outputFile != null) {
             processBuilder.redirectOutput(new File(outputFile));
             processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+        } else if (errorFile != null) {
+            processBuilder.redirectError(new File(errorFile));
+            processBuilder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
         } else {
             processBuilder.inheritIO();
         }
@@ -161,6 +165,7 @@ public class Main {
             }
 
             String outputFile = null;
+            String errorFile = null;
 
             for (int i = 0; i < parts.size(); i++) {
 
@@ -169,6 +174,16 @@ public class Main {
 
                     if (i + 1 < parts.size()) {
                         outputFile = parts.get(i + 1);
+                    }
+
+                    parts = new ArrayList<>(parts.subList(0, i));
+                    break;
+                }
+
+                if (parts.get(i).equals("2>")) {
+
+                    if (i + 1 < parts.size()) {
+                        errorFile = parts.get(i + 1);
                     }
 
                     parts = new ArrayList<>(parts.subList(0, i));
@@ -266,7 +281,7 @@ public class Main {
                 continue;
             }
 
-            runExternalCommand(parts, outputFile);
+            runExternalCommand(parts, outputFile, errorFile);
         }
 
         scanner.close();
