@@ -1,5 +1,7 @@
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintStream;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
@@ -30,97 +32,96 @@ public class Main {
 
     private static List<String> parseCommand(String input) {
 
-    List<String> tokens = new ArrayList<>();
-    StringBuilder current = new StringBuilder();
+        List<String> tokens = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
 
-    boolean inSingleQuotes = false;
-    boolean inDoubleQuotes = false;
+        boolean inSingleQuotes = false;
+        boolean inDoubleQuotes = false;
 
-    for (int i = 0; i < input.length(); i++) {
+        for (int i = 0; i < input.length(); i++) {
 
-        char ch = input.charAt(i);
+            char ch = input.charAt(i);
 
-        // Inside single quotes: everything literal
-        if (inSingleQuotes) {
+            if (inSingleQuotes) {
 
-            if (ch == '\'') {
-                inSingleQuotes = false;
-            } else {
-                current.append(ch);
-            }
+                if (ch == '\'') {
+                    inSingleQuotes = false;
+                } else {
+                    current.append(ch);
+                }
 
-            continue;
-        }
-
-        // Inside double quotes
-        if (inDoubleQuotes) {
-
-            if (ch == '"') {
-                inDoubleQuotes = false;
                 continue;
             }
 
-            if (ch == '\\' && i + 1 < input.length()) {
+            if (inDoubleQuotes) {
 
-                char next = input.charAt(i + 1);
-
-                if (next == '\\'
-                        || next == '"'
-                        || next == '$'
-                        || next == '`') {
-
-                    current.append(next);
-                    i++;
+                if (ch == '"') {
+                    inDoubleQuotes = false;
                     continue;
                 }
+
+                if (ch == '\\' && i + 1 < input.length()) {
+
+                    char next = input.charAt(i + 1);
+
+                    if (next == '\\'
+                            || next == '"'
+                            || next == '$'
+                            || next == '`') {
+
+                        current.append(next);
+                        i++;
+                        continue;
+                    }
+                }
+
+                current.append(ch);
+                continue;
+            }
+
+            if (ch == '\'') {
+                inSingleQuotes = true;
+                continue;
+            }
+
+            if (ch == '"') {
+                inDoubleQuotes = true;
+                continue;
+            }
+
+            if (ch == '\\') {
+
+                if (i + 1 < input.length()) {
+                    current.append(input.charAt(i + 1));
+                    i++;
+                }
+
+                continue;
+            }
+
+            if (Character.isWhitespace(ch)) {
+
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+
+                continue;
             }
 
             current.append(ch);
-            continue;
         }
 
-        // Outside quotes
-        if (ch == '\'') {
-            inSingleQuotes = true;
-            continue;
+        if (current.length() > 0) {
+            tokens.add(current.toString());
         }
 
-        if (ch == '"') {
-            inDoubleQuotes = true;
-            continue;
-        }
-
-        if (ch == '\\') {
-
-            if (i + 1 < input.length()) {
-                current.append(input.charAt(i + 1));
-                i++;
-            }
-
-            continue;
-        }
-
-        if (Character.isWhitespace(ch)) {
-
-            if (current.length() > 0) {
-                tokens.add(current.toString());
-                current.setLength(0);
-            }
-
-            continue;
-        }
-
-        current.append(ch);
+        return tokens;
     }
 
-    if (current.length() > 0) {
-        tokens.add(current.toString());
-    }
-
-    return tokens;
-}
-
-    private static void runExternalCommand(List<String> commandParts)
+    private static void runExternalCommand(
+            List<String> commandParts,
+            String outputFile)
             throws IOException, InterruptedException {
 
         String executablePath = findExecutable(commandParts.get(0));
@@ -130,13 +131,16 @@ public class Main {
             return;
         }
 
-
         ProcessBuilder processBuilder = new ProcessBuilder(commandParts);
 
-        processBuilder.inheritIO();
+        if (outputFile != null) {
+            processBuilder.redirectOutput(new File(outputFile));
+            processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+        } else {
+            processBuilder.inheritIO();
+        }
 
         Process process = processBuilder.start();
-
         process.waitFor();
     }
 
@@ -156,15 +160,36 @@ public class Main {
                 continue;
             }
 
+            String outputFile = null;
+
+            for (int i = 0; i < parts.size(); i++) {
+
+                if (parts.get(i).equals(">") ||
+                        parts.get(i).equals("1>")) {
+
+                    if (i + 1 < parts.size()) {
+                        outputFile = parts.get(i + 1);
+                    }
+
+                    parts = new ArrayList<>(parts.subList(0, i));
+                    break;
+                }
+            }
+
+            if (parts.isEmpty()) {
+                continue;
+            }
+
             String command = parts.get(0);
 
             if (command.equals("exit")) {
 
-                if (parts.size() > 1 && parts.get(1).equals("0")) {
+                if (parts.size() == 1) {
                     break;
                 }
 
-                if (parts.size() == 1) {
+                if (parts.size() > 1 &&
+                        parts.get(1).equals("0")) {
                     break;
                 }
             }
@@ -182,7 +207,19 @@ public class Main {
                     output.append(parts.get(i));
                 }
 
-                System.out.println(output);
+                if (outputFile != null) {
+
+                    try (PrintStream ps =
+                                 new PrintStream(
+                                         new FileOutputStream(outputFile))) {
+
+                        ps.println(output);
+                    }
+
+                } else {
+                    System.out.println(output);
+                }
+
                 continue;
             }
 
@@ -194,27 +231,42 @@ public class Main {
 
                 String target = parts.get(1);
 
+                String result;
+
                 if (target.equals("echo")
                         || target.equals("exit")
                         || target.equals("type")) {
 
-                    System.out.println(target + " is a shell builtin");
+                    result = target + " is a shell builtin";
 
                 } else {
 
                     String executable = findExecutable(target);
 
                     if (executable != null) {
-                        System.out.println(target + " is " + executable);
+                        result = target + " is " + executable;
                     } else {
-                        System.out.println(target + ": not found");
+                        result = target + ": not found";
                     }
+                }
+
+                if (outputFile != null) {
+
+                    try (PrintStream ps =
+                                 new PrintStream(
+                                         new FileOutputStream(outputFile))) {
+
+                        ps.println(result);
+                    }
+
+                } else {
+                    System.out.println(result);
                 }
 
                 continue;
             }
 
-            runExternalCommand(parts);
+            runExternalCommand(parts, outputFile);
         }
 
         scanner.close();
