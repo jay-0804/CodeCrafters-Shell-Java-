@@ -30,39 +30,47 @@ public class Main {
 
     private static List<String> parseCommand(String input) {
 
-        List<String> tokens = new ArrayList<>();
+    List<String> tokens = new ArrayList<>();
 
-        StringBuilder current = new StringBuilder();
+    StringBuilder current = new StringBuilder();
 
-        boolean inSingleQuotes = false;
+    boolean inSingleQuotes = false;
+    boolean inDoubleQuotes = false;
 
-        for (int i = 0; i < input.length(); i++) {
+    for (int i = 0; i < input.length(); i++) {
 
-            char ch = input.charAt(i);
+        char ch = input.charAt(i);
 
-            if (ch == '\'') {
-                inSingleQuotes = !inSingleQuotes;
-                continue;
-            }
-
-            if (Character.isWhitespace(ch) && !inSingleQuotes) {
-
-                if (current.length() > 0) {
-                    tokens.add(current.toString());
-                    current.setLength(0);
-                }
-
-            } else {
-                current.append(ch);
-            }
+        if (ch == '\'' && !inDoubleQuotes) {
+            inSingleQuotes = !inSingleQuotes;
+            continue;
         }
 
-        if (current.length() > 0) {
-            tokens.add(current.toString());
+        if (ch == '"' && !inSingleQuotes) {
+            inDoubleQuotes = !inDoubleQuotes;
+            continue;
         }
 
-        return tokens;
+        if (Character.isWhitespace(ch)
+                && !inSingleQuotes
+                && !inDoubleQuotes) {
+
+            if (current.length() > 0) {
+                tokens.add(current.toString());
+                current.setLength(0);
+            }
+
+        } else {
+            current.append(ch);
+        }
     }
+
+    if (current.length() > 0) {
+        tokens.add(current.toString());
+    }
+
+    return tokens;
+}
 
     private static void runExternalCommand(List<String> commandParts)
             throws IOException, InterruptedException {
