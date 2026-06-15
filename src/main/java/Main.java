@@ -3,7 +3,7 @@ import java.util.*;
 
 public class Main {
 
-    // ---------- FIND EXEC ----------
+    // ---------------- EXEC LOOKUP ----------------
     private static String findExecutable(String command) {
         String path = System.getenv("PATH");
         if (path == null) return null;
@@ -15,7 +15,7 @@ public class Main {
         return null;
     }
 
-    // ---------- PARSER ----------
+    // ---------------- PARSER ----------------
     private static List<String> parse(String input) {
         List<String> out = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
@@ -65,7 +65,7 @@ public class Main {
         return out;
     }
 
-    // ---------- REDIRECTION MODEL ----------
+    // ---------------- REDIRECTION MODEL ----------------
     static class R {
         String outFile;
         String errFile;
@@ -107,11 +107,12 @@ public class Main {
                     r.cmd.add(t);
             }
         }
+
         return r;
     }
 
-    // ---------- HELPERS ----------
-    private static void ensureParent(String file) {
+    // ---------------- FILE HELPERS ----------------
+    private static void ensureDir(String file) {
         if (file == null) return;
         File f = new File(file);
         File parent = f.getParentFile();
@@ -124,7 +125,7 @@ public class Main {
             return;
         }
 
-        ensureParent(file);
+        ensureDir(file);
 
         try (PrintStream ps = new PrintStream(new FileOutputStream(file, append))) {
             ps.println(text);
@@ -137,14 +138,14 @@ public class Main {
             return;
         }
 
-        ensureParent(file);
+        ensureDir(file);
 
         try (PrintStream ps = new PrintStream(new FileOutputStream(file, append))) {
             ps.println(text);
         }
     }
 
-    // ---------- EXEC ----------
+    // ---------------- EXECUTION ----------------
     private static void runExternal(List<String> cmd, R r) throws Exception {
 
         String exe = findExecutable(cmd.get(0));
@@ -156,9 +157,10 @@ public class Main {
 
         ProcessBuilder pb = new ProcessBuilder(cmd);
 
-        // stdout (NO ternary hack)
+        // stdout
         if (r.outFile != null) {
-            ensureParent(r.outFile);
+            ensureDir(r.outFile);
+
             if (r.appendOut) {
                 pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(r.outFile)));
             } else {
@@ -170,7 +172,8 @@ public class Main {
 
         // stderr
         if (r.errFile != null) {
-            ensureParent(r.errFile);
+            ensureDir(r.errFile);
+
             if (r.appendErr) {
                 pb.redirectError(ProcessBuilder.Redirect.appendTo(new File(r.errFile)));
             } else {
@@ -184,7 +187,7 @@ public class Main {
         p.waitFor();
     }
 
-    // ---------- MAIN ----------
+    // ---------------- MAIN ----------------
     public static void main(String[] args) throws Exception {
 
         Scanner sc = new Scanner(System.in);
@@ -206,7 +209,7 @@ public class Main {
             // exit
             if (c.equals("exit")) break;
 
-            // jobs builtin (must exist but empty)
+            // jobs (required builtin, empty)
             if (c.equals("jobs")) continue;
 
             // echo
