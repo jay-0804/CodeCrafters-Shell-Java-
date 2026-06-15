@@ -40,8 +40,6 @@ public class Main {
             return;
         }
 
-        commandParts.set(0, executablePath);
-
         ProcessBuilder processBuilder = new ProcessBuilder(commandParts);
 
         processBuilder.inheritIO();
