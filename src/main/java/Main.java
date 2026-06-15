@@ -1,4 +1,7 @@
 import java.io.File;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Scanner;
 
 public class Main {
@@ -25,7 +28,30 @@ public class Main {
         return null;
     }
 
-    public static void main(String[] args) {
+    private static void runExternalCommand(String input)
+            throws IOException, InterruptedException {
+
+        List<String> commandParts = Arrays.asList(input.split(" "));
+
+        String executablePath = findExecutable(commandParts.get(0));
+
+        if (executablePath == null) {
+            System.out.println(commandParts.get(0) + ": command not found");
+            return;
+        }
+
+        commandParts.set(0, executablePath);
+
+        ProcessBuilder processBuilder = new ProcessBuilder(commandParts);
+
+        processBuilder.inheritIO();
+
+        Process process = processBuilder.start();
+
+        process.waitFor();
+    }
+
+    public static void main(String[] args) throws Exception {
 
         Scanner scanner = new Scanner(System.in);
 
@@ -35,7 +61,7 @@ public class Main {
 
             String input = scanner.nextLine();
 
-            if (input.equals("exit")) {
+            if (input.equals("exit") || input.equals("exit 0")) {
                 break;
             }
 
@@ -68,7 +94,7 @@ public class Main {
                 continue;
             }
 
-            System.out.println(input + ": command not found");
+            runExternalCommand(input);
         }
 
         scanner.close();
