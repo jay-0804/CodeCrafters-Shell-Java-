@@ -32,7 +32,10 @@ public class Main {
             }
 
             if (dq) {
-                if (c == '"') { dq = false; continue; }
+                if (c == '"') {
+                    dq = false;
+                    continue;
+                }
 
                 if (c == '\\' && i + 1 < input.length()) {
                     char n = input.charAt(i + 1);
@@ -74,6 +77,7 @@ public class Main {
         List<String> cmd = new ArrayList<>();
     }
 
+    // ---------------- EXTRACT REDIRECTION ----------------
     private static R extract(List<String> parts) {
         R r = new R();
 
@@ -111,7 +115,7 @@ public class Main {
         return r;
     }
 
-    // ---------------- FILE HELPERS ----------------
+    // ---------------- FILE SAFE CREATE ----------------
     private static void ensureDir(String file) {
         if (file == null) return;
         File f = new File(file);
@@ -119,6 +123,7 @@ public class Main {
         if (parent != null) parent.mkdirs();
     }
 
+    // ---------------- BUILTIN OUTPUT ----------------
     private static void write(String text, String file, boolean append) throws Exception {
         if (file == null) {
             System.out.println(text);
@@ -160,7 +165,6 @@ public class Main {
         // stdout
         if (r.outFile != null) {
             ensureDir(r.outFile);
-
             if (r.appendOut) {
                 pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(r.outFile)));
             } else {
@@ -173,7 +177,6 @@ public class Main {
         // stderr
         if (r.errFile != null) {
             ensureDir(r.errFile);
-
             if (r.appendErr) {
                 pb.redirectError(ProcessBuilder.Redirect.appendTo(new File(r.errFile)));
             } else {
@@ -209,7 +212,7 @@ public class Main {
             // exit
             if (c.equals("exit")) break;
 
-            // jobs (required builtin, empty)
+            // jobs builtin (must exist but empty)
             if (c.equals("jobs")) continue;
 
             // echo
@@ -239,7 +242,7 @@ public class Main {
                 continue;
             }
 
-            // external
+            // external commands
             runExternal(cmd, r);
         }
 
