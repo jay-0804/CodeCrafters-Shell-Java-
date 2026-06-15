@@ -3,7 +3,7 @@ import java.util.*;
 
 public class Main {
 
-    // ---------------- EXEC LOOKUP ----------------
+    // ---------------- FIND EXEC ----------------
     private static String findExecutable(String cmd) {
         String path = System.getenv("PATH");
         if (path == null) return null;
@@ -80,7 +80,7 @@ public class Main {
         List<String> cmd = new ArrayList<>();
     }
 
-    // ---------------- EXTRACT REDIRECTION ----------------
+    // ---------------- EXTRACT ----------------
     private static R extract(List<String> parts) {
         R r = new R();
 
@@ -121,20 +121,20 @@ public class Main {
     // ---------------- ENSURE DIR ----------------
     private static void ensureDir(String filePath) {
         File f = new File(filePath);
-        File parent = f.getParentFile();
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs();
-        }
+        File p = f.getParentFile();
+        if (p != null && !p.exists()) p.mkdirs();
     }
 
-    // ---------------- FORCE FILE CREATION (IMPORTANT FIX) ----------------
-    private static void forceCreateFile(String file) throws Exception {
+    // ---------------- FORCE CREATE FILE (IMPORTANT FIX) ----------------
+    private static void forceCreate(String file) {
         if (file == null) return;
         ensureDir(file);
-        new FileOutputStream(file, true).close();
+        try {
+            new FileOutputStream(file, true).close();
+        } catch (Exception ignored) {}
     }
 
-    // ---------------- WRITE HELPERS ----------------
+    // ---------------- WRITE OUT ----------------
     private static void writeOut(R r, String text) throws Exception {
         if (r.outFile == null) {
             System.out.print(text);
@@ -146,6 +146,7 @@ public class Main {
         }
     }
 
+    // ---------------- WRITE ERR ----------------
     private static void writeErr(R r, String text) throws Exception {
         if (r.errFile == null) {
             System.out.print(text);
@@ -157,7 +158,7 @@ public class Main {
         }
     }
 
-    // ---------------- EXTERNAL COMMAND ----------------
+    // ---------------- EXTERNAL ----------------
     private static void runExternal(R r) throws Exception {
 
         String exe = findExecutable(r.cmd.get(0));
@@ -166,10 +167,6 @@ public class Main {
             writeErr(r, r.cmd.get(0) + ": command not found\n");
             return;
         }
-
-        // 🔥 CRITICAL FIX: always create files BEFORE execution
-        if (r.outFile != null) forceCreateFile(r.outFile);
-        if (r.errFile != null) forceCreateFile(r.errFile);
 
         ProcessBuilder pb = new ProcessBuilder(r.cmd);
 
@@ -217,6 +214,10 @@ public class Main {
 
             if (cmd.isEmpty()) continue;
 
+            // 🔥 CRITICAL FIX FOR VZ4 (MUST BE HERE)
+            forceCreate(r.outFile);
+            forceCreate(r.errFile);
+
             String c = cmd.get(0);
 
             // exit
@@ -251,10 +252,9 @@ public class Main {
                 continue;
             }
 
-            // jobs builtin (empty stage requirement)
+            // jobs (empty builtin)
             if (c.equals("jobs")) continue;
 
-            // external
             runExternal(r);
         }
 
