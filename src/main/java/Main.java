@@ -31,7 +31,6 @@ public class Main {
     private static List<String> parseCommand(String input) {
 
     List<String> tokens = new ArrayList<>();
-
     StringBuilder current = new StringBuilder();
 
     boolean inSingleQuotes = false;
@@ -41,7 +40,57 @@ public class Main {
 
         char ch = input.charAt(i);
 
-        if (!inSingleQuotes && !inDoubleQuotes && ch == '\\') {
+        // Inside single quotes: everything literal
+        if (inSingleQuotes) {
+
+            if (ch == '\'') {
+                inSingleQuotes = false;
+            } else {
+                current.append(ch);
+            }
+
+            continue;
+        }
+
+        // Inside double quotes
+        if (inDoubleQuotes) {
+
+            if (ch == '"') {
+                inDoubleQuotes = false;
+                continue;
+            }
+
+            if (ch == '\\' && i + 1 < input.length()) {
+
+                char next = input.charAt(i + 1);
+
+                if (next == '\\'
+                        || next == '"'
+                        || next == '$'
+                        || next == '`') {
+
+                    current.append(next);
+                    i++;
+                    continue;
+                }
+            }
+
+            current.append(ch);
+            continue;
+        }
+
+        // Outside quotes
+        if (ch == '\'') {
+            inSingleQuotes = true;
+            continue;
+        }
+
+        if (ch == '"') {
+            inDoubleQuotes = true;
+            continue;
+        }
+
+        if (ch == '\\') {
 
             if (i + 1 < input.length()) {
                 current.append(input.charAt(i + 1));
@@ -51,28 +100,17 @@ public class Main {
             continue;
         }
 
-        if (ch == '\'' && !inDoubleQuotes) {
-            inSingleQuotes = !inSingleQuotes;
-            continue;
-        }
-
-        if (ch == '"' && !inSingleQuotes) {
-            inDoubleQuotes = !inDoubleQuotes;
-            continue;
-        }
-
-        if (Character.isWhitespace(ch)
-                && !inSingleQuotes
-                && !inDoubleQuotes) {
+        if (Character.isWhitespace(ch)) {
 
             if (current.length() > 0) {
                 tokens.add(current.toString());
                 current.setLength(0);
             }
 
-        } else {
-            current.append(ch);
+            continue;
         }
+
+        current.append(ch);
     }
 
     if (current.length() > 0) {
