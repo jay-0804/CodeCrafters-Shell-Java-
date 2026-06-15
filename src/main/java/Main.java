@@ -3,7 +3,7 @@ import java.util.*;
 
 public class Main {
 
-    // ---------------- FIND EXEC ----------------
+    // ---------- EXEC LOOKUP ----------
     private static String findExecutable(String cmd) {
         String path = System.getenv("PATH");
         if (path == null) return null;
@@ -15,7 +15,7 @@ public class Main {
         return null;
     }
 
-    // ---------------- PARSER ----------------
+    // ---------- PARSER ----------
     private static List<String> parse(String input) {
         List<String> out = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
@@ -71,16 +71,16 @@ public class Main {
         return out;
     }
 
-    // ---------------- REDIRECTION MODEL ----------------
+    // ---------- REDIRECTION MODEL ----------
     static class R {
+        List<String> cmd = new ArrayList<>();
         String outFile = null;
         String errFile = null;
         boolean appendOut = false;
         boolean appendErr = false;
-        List<String> cmd = new ArrayList<>();
     }
 
-    // ---------------- EXTRACT ----------------
+    // ---------- EXTRACT ----------
     private static R extract(List<String> parts) {
         R r = new R();
 
@@ -118,47 +118,40 @@ public class Main {
         return r;
     }
 
-    // ---------------- ENSURE DIR ----------------
+    // ---------- ENSURE DIR ----------
     private static void ensureDir(String filePath) {
         File f = new File(filePath);
-        File p = f.getParentFile();
-        if (p != null && !p.exists()) p.mkdirs();
+        File parent = f.getParentFile();
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs();
+        }
     }
 
-    // ---------------- FORCE CREATE FILE (IMPORTANT FIX) ----------------
-    private static void forceCreate(String file) {
-        if (file == null) return;
-        ensureDir(file);
-        try {
-            new FileOutputStream(file, true).close();
-        } catch (Exception ignored) {}
-    }
-
-    // ---------------- WRITE OUT ----------------
+    // ---------- WRITE STDOUT ----------
     private static void writeOut(R r, String text) throws Exception {
         if (r.outFile == null) {
             System.out.print(text);
-            return;
-        }
-        ensureDir(r.outFile);
-        try (FileOutputStream fos = new FileOutputStream(r.outFile, r.appendOut)) {
-            fos.write(text.getBytes());
+        } else {
+            ensureDir(r.outFile);
+            try (FileOutputStream fos = new FileOutputStream(r.outFile, r.appendOut)) {
+                fos.write(text.getBytes());
+            }
         }
     }
 
-    // ---------------- WRITE ERR ----------------
+    // ---------- WRITE STDERR ----------
     private static void writeErr(R r, String text) throws Exception {
         if (r.errFile == null) {
             System.out.print(text);
-            return;
-        }
-        ensureDir(r.errFile);
-        try (FileOutputStream fos = new FileOutputStream(r.errFile, r.appendErr)) {
-            fos.write(text.getBytes());
+        } else {
+            ensureDir(r.errFile);
+            try (FileOutputStream fos = new FileOutputStream(r.errFile, r.appendErr)) {
+                fos.write(text.getBytes());
+            }
         }
     }
 
-    // ---------------- EXTERNAL ----------------
+    // ---------- EXECUTE ----------
     private static void runExternal(R r) throws Exception {
 
         String exe = findExecutable(r.cmd.get(0));
@@ -170,8 +163,11 @@ public class Main {
 
         ProcessBuilder pb = new ProcessBuilder(r.cmd);
 
+        // STDOUT FIX (IMPORTANT: use File consistently)
         if (r.outFile != null) {
             File out = new File(r.outFile);
+            ensureDir(r.outFile);
+
             pb.redirectOutput(
                     r.appendOut
                             ? ProcessBuilder.Redirect.appendTo(out)
@@ -181,8 +177,11 @@ public class Main {
             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
         }
 
+        // STDERR FIX (IMPORTANT)
         if (r.errFile != null) {
             File err = new File(r.errFile);
+            ensureDir(r.errFile);
+
             pb.redirectError(
                     r.appendErr
                             ? ProcessBuilder.Redirect.appendTo(err)
@@ -196,7 +195,7 @@ public class Main {
         p.waitFor();
     }
 
-    // ---------------- MAIN ----------------
+    // ---------- MAIN ----------
     public static void main(String[] args) throws Exception {
 
         Scanner sc = new Scanner(System.in);
@@ -213,10 +212,6 @@ public class Main {
             List<String> cmd = r.cmd;
 
             if (cmd.isEmpty()) continue;
-
-            // 🔥 CRITICAL FIX FOR VZ4 (MUST BE HERE)
-            forceCreate(r.outFile);
-            forceCreate(r.errFile);
 
             String c = cmd.get(0);
 
@@ -252,9 +247,12 @@ public class Main {
                 continue;
             }
 
-            // jobs (empty builtin)
-            if (c.equals("jobs")) continue;
+            // jobs (EMPTY BUILTIN REQUIRED)
+            if (c.equals("jobs")) {
+                continue;
+            }
 
+            // external
             runExternal(r);
         }
 
