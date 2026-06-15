@@ -1,7 +1,11 @@
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class Main {
+
+    // job counter (only one job needed in stage, but correct implementation)
+    private static AtomicInteger jobCounter = new AtomicInteger(1);
 
     // ---------- FIND EXECUTABLE ----------
     private static String findExecutable(String cmd) {
@@ -50,12 +54,6 @@ public class Main {
             if (c == '\'') { sq = true; continue; }
             if (c == '"') { dq = true; continue; }
 
-            if (c == '\\' && i + 1 < input.length()) {
-                cur.append(input.charAt(i + 1));
-                i++;
-                continue;
-            }
-
             if (Character.isWhitespace(c)) {
                 if (cur.length() > 0) {
                     out.add(cur.toString());
@@ -73,11 +71,11 @@ public class Main {
 
     // ---------- REDIRECTION MODEL ----------
     static class R {
-        List<String> cmd = new ArrayList<>();
         String outFile = null;
         String errFile = null;
         boolean appendOut = false;
         boolean appendErr = false;
+        List<String> cmd = new ArrayList<>();
     }
 
     // ---------- EXTRACT ----------
@@ -91,7 +89,6 @@ public class Main {
                 case ">":
                 case "1>":
                     r.outFile = parts.get(++i);
-                    r.appendOut = false;
                     break;
 
                 case ">>":
@@ -102,7 +99,6 @@ public class Main {
 
                 case "2>":
                     r.errFile = parts.get(++i);
-                    r.appendErr = false;
                     break;
 
                 case "2>>":
@@ -118,60 +114,87 @@ public class Main {
         return r;
     }
 
-    // ---------- ENSURE DIR ----------
-    private static void ensureDir(String filePath) {
-        File f = new File(filePath);
-        File p = f.getParentFile();
-        if (p != null && !p.exists()) p.mkdirs();
-    }
-
-    // ---------- WRITE OUT ----------
-    private static void writeOut(R r, String text) throws Exception {
-        if (r.outFile == null) {
+    // ---------- WRITE ----------
+    private static void write(String text, String file, boolean append) throws Exception {
+        if (file == null) {
             System.out.print(text);
         } else {
-            ensureDir(r.outFile);
-            try (FileOutputStream fos = new FileOutputStream(r.outFile, r.appendOut)) {
+            File f = new File(file);
+            File parent = f.getParentFile();
+            if (parent != null) parent.mkdirs();
+
+            try (FileOutputStream fos = new FileOutputStream(f, append)) {
                 fos.write(text.getBytes());
             }
         }
     }
 
-    // ---------- WRITE ERR (CRITICAL FIX) ----------
-    private static void writeErr(R r, String text) throws Exception {
-        if (r.errFile == null) {
-            System.out.print(text);
-        } else {
-            ensureDir(r.errFile);
-            try (FileOutputStream fos = new FileOutputStream(r.errFile, r.appendErr)) {
-                fos.write(text.getBytes());
-            }
-        }
+    // ---------- TYPE ----------
+    private static boolean isBuiltin(String cmd) {
+        return cmd.equals("echo") ||
+               cmd.equals("exit") ||
+               cmd.equals("type") ||
+               cmd.equals("jobs");
     }
 
-    // ---------- RUN EXTERNAL ----------
-    private static void runExternal(R r) throws Exception {
+    // ---------- RUN EXTERNAL (foreground) ----------
+    private static void runForeground(List<String> cmd, R r) throws Exception {
 
-        if (r.cmd.isEmpty()) return;
-
-        String exe = findExecutable(r.cmd.get(0));
-
+        String exe = findExecutable(cmd.get(0));
         if (exe == null) {
-            writeErr(r, r.cmd.get(0) + ": command not found\n");
+            write(cmd.get(0) + ": command not found\n", r.errFile, r.appendErr);
             return;
         }
 
-        ProcessBuilder pb = new ProcessBuilder(r.cmd);
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+
+        if (r.outFile != null) {
+            File f = new File(r.outFile);
+            File parent = f.getParentFile();
+            if (parent != null) parent.mkdirs();
+
+            pb.redirectOutput(r.appendOut ?
+                    ProcessBuilder.Redirect.appendTo(f) :
+                    ProcessBuilder.Redirect.to(f));
+        } else {
+            pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+        }
+
+        if (r.errFile != null) {
+            File f = new File(r.errFile);
+            File parent = f.getParentFile();
+            if (parent != null) parent.mkdirs();
+
+            pb.redirectError(r.appendErr ?
+                    ProcessBuilder.Redirect.appendTo(f) :
+                    ProcessBuilder.Redirect.to(f));
+        } else {
+            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+        }
+
+        Process p = pb.start();
+        p.waitFor();
+    }
+
+    // ---------- RUN BACKGROUND ----------
+    private static void runBackground(List<String> cmd) throws Exception {
+
+        String exe = findExecutable(cmd.get(0));
+        if (exe == null) return;
+
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+
+        // IMPORTANT: detach I/O
+        pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        pb.redirectError(ProcessBuilder.Redirect.DISCARD);
+        pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+
         Process p = pb.start();
 
-        String stdout = new String(p.getInputStream().readAllBytes());
-        String stderr = new String(p.getErrorStream().readAllBytes());
+        int jobId = jobCounter.getAndIncrement();
+        long pid = p.pid();
 
-        p.waitFor();
-
-        // ALWAYS flush (even empty) → fixes missing file bug
-        writeOut(r, stdout);
-        writeErr(r, stderr);
+        System.out.println("[" + jobId + "] " + pid);
     }
 
     // ---------- MAIN ----------
@@ -181,16 +204,22 @@ public class Main {
 
         while (true) {
             System.out.print("$ ");
-
             String input = sc.nextLine();
-            List<String> parts = parse(input);
 
+            List<String> parts = parse(input);
             if (parts.isEmpty()) continue;
 
             R r = extract(parts);
             List<String> cmd = r.cmd;
 
             if (cmd.isEmpty()) continue;
+
+            // ---------- BACKGROUND CHECK ----------
+            boolean background = false;
+            if (cmd.get(cmd.size() - 1).equals("&")) {
+                background = true;
+                cmd.remove(cmd.size() - 1);
+            }
 
             String c = cmd.get(0);
 
@@ -204,8 +233,7 @@ public class Main {
                     if (i > 1) sb.append(" ");
                     sb.append(cmd.get(i));
                 }
-                writeOut(r, sb.toString() + "\n");
-                writeErr(r, ""); // IMPORTANT: ensures file creation
+                write(sb.toString() + "\n", r.outFile, r.appendOut);
                 continue;
             }
 
@@ -214,7 +242,7 @@ public class Main {
                 String t = cmd.size() > 1 ? cmd.get(1) : "";
 
                 String res;
-                if (t.equals("echo") || t.equals("exit") || t.equals("type") || t.equals("jobs")) {
+                if (isBuiltin(t)) {
                     res = t + " is a shell builtin\n";
                 } else {
                     String exe = findExecutable(t);
@@ -223,16 +251,19 @@ public class Main {
                             : t + ": not found\n";
                 }
 
-                writeOut(r, res);
-                writeErr(r, "");
+                write(res, r.outFile, r.appendOut);
                 continue;
             }
 
-            // jobs builtin (empty for now)
+            // jobs (empty)
             if (c.equals("jobs")) continue;
 
-            // external
-            runExternal(r);
+            // ---------- EXECUTION ----------
+            if (background) {
+                runBackground(cmd);
+            } else {
+                runForeground(cmd, r);
+            }
         }
 
         sc.close();
