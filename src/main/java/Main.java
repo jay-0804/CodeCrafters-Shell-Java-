@@ -93,6 +93,14 @@ public class Main {
         if (parent != null) parent.mkdirs();
     }
 
+    // Creates the file if it doesn't exist (touch), used for redirect targets
+    private static void touchFile(String filePath, boolean append) throws Exception {
+        ensureDir(filePath);
+        try (FileOutputStream fos = new FileOutputStream(filePath, append)) {
+            // just create/open the file, write nothing
+        }
+    }
+
     private static void writeOutput(R r, String text) throws Exception {
         if (r.outFile == null) {
             System.out.print(text);
@@ -128,7 +136,6 @@ public class Main {
 
         ProcessBuilder pb = new ProcessBuilder(processCommand);
 
-        // STDOUT
         if (r.outFile != null) {
             ensureDir(r.outFile);
             pb.redirectOutput(r.appendOut
@@ -138,7 +145,6 @@ public class Main {
             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
         }
 
-        // STDERR
         if (r.errFile != null) {
             ensureDir(r.errFile);
             pb.redirectError(r.appendErr
@@ -179,6 +185,9 @@ public class Main {
             if (c.equals("exit")) break;
 
             if (c.equals("echo")) {
+                // Touch errFile so it exists even though echo produces no stderr
+                if (r.errFile != null) touchFile(r.errFile, r.appendErr);
+
                 StringBuilder sb = new StringBuilder();
                 for (int i = 1; i < r.cmd.size(); i++) {
                     if (i > 1) sb.append(" ");
@@ -189,6 +198,9 @@ public class Main {
             }
 
             if (c.equals("type")) {
+                // Touch errFile so it exists even though type produces no stderr
+                if (r.errFile != null) touchFile(r.errFile, r.appendErr);
+
                 String t = r.cmd.size() > 1 ? r.cmd.get(1) : "";
                 Set<String> builtins = new HashSet<>(Arrays.asList("echo", "exit", "type", "jobs"));
                 String res = builtins.contains(t)
@@ -201,7 +213,8 @@ public class Main {
             }
 
             if (c.equals("jobs")) {
-                // empty implementation for now
+                if (r.errFile != null) touchFile(r.errFile, r.appendErr);
+                if (r.outFile != null) touchFile(r.outFile, r.appendOut);
                 continue;
             }
 
