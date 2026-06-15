@@ -4,8 +4,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class Main {
 
-    // job counter (only one job needed in stage, but correct implementation)
-    private static AtomicInteger jobCounter = new AtomicInteger(1);
+    private static AtomicInteger jobIdCounter = new AtomicInteger(1);
 
     // ---------- FIND EXECUTABLE ----------
     private static String findExecutable(String cmd) {
@@ -43,8 +42,10 @@ public class Main {
                     if (n == '"' || n == '\\' || n == '$' || n == '`') {
                         cur.append(n);
                         i++;
-                        continue;
+                    } else {
+                        cur.append(c);
                     }
+                    continue;
                 }
 
                 cur.append(c);
@@ -114,35 +115,53 @@ public class Main {
         return r;
     }
 
-    // ---------- WRITE ----------
-    private static void write(String text, String file, boolean append) throws Exception {
-        if (file == null) {
-            System.out.print(text);
-        } else {
-            File f = new File(file);
-            File parent = f.getParentFile();
-            if (parent != null) parent.mkdirs();
+    // ---------- FILE HELP ----------
+    private static void ensureDir(String file) {
+        File f = new File(file);
+        File p = f.getParentFile();
+        if (p != null) p.mkdirs();
+    }
 
-            try (FileOutputStream fos = new FileOutputStream(f, append)) {
-                fos.write(text.getBytes());
-            }
+    private static void writeToFile(String file, boolean append, String text) throws Exception {
+        if (file == null) return;
+
+        ensureDir(file);
+
+        try (FileOutputStream fos = new FileOutputStream(file, append)) {
+            fos.write(text.getBytes());
         }
     }
 
-    // ---------- TYPE ----------
-    private static boolean isBuiltin(String cmd) {
-        return cmd.equals("echo") ||
-               cmd.equals("exit") ||
-               cmd.equals("type") ||
-               cmd.equals("jobs");
+    private static void writeOut(R r, String text) throws Exception {
+        if (r.outFile == null) {
+            System.out.print(text);
+        } else {
+            writeToFile(r.outFile, r.appendOut, text);
+        }
     }
 
-    // ---------- RUN EXTERNAL (foreground) ----------
+    private static void writeErr(R r, String text) throws Exception {
+        if (r.errFile == null) {
+            System.out.print(text);
+        } else {
+            writeToFile(r.errFile, r.appendErr, text);
+        }
+    }
+
+    // ---------- BUILTIN CHECK ----------
+    private static boolean isBuiltin(String c) {
+        return c.equals("echo") ||
+               c.equals("exit") ||
+               c.equals("type") ||
+               c.equals("jobs");
+    }
+
+    // ---------- FOREGROUND EXEC ----------
     private static void runForeground(List<String> cmd, R r) throws Exception {
 
         String exe = findExecutable(cmd.get(0));
         if (exe == null) {
-            write(cmd.get(0) + ": command not found\n", r.errFile, r.appendErr);
+            writeErr(r, cmd.get(0) + ": command not found\n");
             return;
         }
 
@@ -150,8 +169,7 @@ public class Main {
 
         if (r.outFile != null) {
             File f = new File(r.outFile);
-            File parent = f.getParentFile();
-            if (parent != null) parent.mkdirs();
+            ensureDir(f.getPath());
 
             pb.redirectOutput(r.appendOut ?
                     ProcessBuilder.Redirect.appendTo(f) :
@@ -162,8 +180,7 @@ public class Main {
 
         if (r.errFile != null) {
             File f = new File(r.errFile);
-            File parent = f.getParentFile();
-            if (parent != null) parent.mkdirs();
+            ensureDir(f.getPath());
 
             pb.redirectError(r.appendErr ?
                     ProcessBuilder.Redirect.appendTo(f) :
@@ -176,7 +193,7 @@ public class Main {
         p.waitFor();
     }
 
-    // ---------- RUN BACKGROUND ----------
+    // ---------- BACKGROUND EXEC ----------
     private static void runBackground(List<String> cmd) throws Exception {
 
         String exe = findExecutable(cmd.get(0));
@@ -184,17 +201,14 @@ public class Main {
 
         ProcessBuilder pb = new ProcessBuilder(cmd);
 
-        // IMPORTANT: detach I/O
-        pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
-        pb.redirectError(ProcessBuilder.Redirect.DISCARD);
         pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
 
         Process p = pb.start();
 
-        int jobId = jobCounter.getAndIncrement();
-        long pid = p.pid();
-
-        System.out.println("[" + jobId + "] " + pid);
+        int jobId = jobIdCounter.getAndIncrement();
+        System.out.println("[" + jobId + "] " + p.pid());
     }
 
     // ---------- MAIN ----------
@@ -226,18 +240,18 @@ public class Main {
             // exit
             if (c.equals("exit")) break;
 
-            // echo
+            // echo (builtin)
             if (c.equals("echo")) {
                 StringBuilder sb = new StringBuilder();
                 for (int i = 1; i < cmd.size(); i++) {
                     if (i > 1) sb.append(" ");
                     sb.append(cmd.get(i));
                 }
-                write(sb.toString() + "\n", r.outFile, r.appendOut);
+                writeOut(r, sb.toString() + "\n");
                 continue;
             }
 
-            // type
+            // type (builtin)
             if (c.equals("type")) {
                 String t = cmd.size() > 1 ? cmd.get(1) : "";
 
@@ -251,14 +265,14 @@ public class Main {
                             : t + ": not found\n";
                 }
 
-                write(res, r.outFile, r.appendOut);
+                writeOut(r, res);
                 continue;
             }
 
-            // jobs (empty)
+            // jobs (empty builtin)
             if (c.equals("jobs")) continue;
 
-            // ---------- EXECUTION ----------
+            // external execution
             if (background) {
                 runBackground(cmd);
             } else {
