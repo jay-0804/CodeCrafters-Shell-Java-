@@ -41,6 +41,16 @@ public class Main {
 
         char ch = input.charAt(i);
 
+        if (!inSingleQuotes && !inDoubleQuotes && ch == '\\') {
+
+            if (i + 1 < input.length()) {
+                current.append(input.charAt(i + 1));
+                i++;
+            }
+
+            continue;
+        }
+
         if (ch == '\'' && !inDoubleQuotes) {
             inSingleQuotes = !inSingleQuotes;
             continue;
